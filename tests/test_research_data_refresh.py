@@ -110,11 +110,15 @@ def test_run_fetch_catches_up_idempotent_and_empty_days(tmp_path: Path) -> None:
     assert (cache / "20260103.csv").read_text().startswith("trade_date,ts_code")
     assert len(_lhb_frame("x")) == 1  # sanity: 非空日有数据行
 
-    # 幂等重放: 全部已缓存 → 零新调用
+    # 幂等重放 (R234 修订): 真实数据日零重探; frontier marker (0103 仍空)
+    # 恰重探一次 — 『marker=终态』正是 R234 修复的永久缺失形态, 复探直到
+    # 数据落地是设计语义而非幂等破坏 (修订依据: op intent A5)
     calls.clear()
-    run_fetch(cache_dir=cache, calendar_path=cal, today="20260105",
-              fetch_fn=fetch_fn, rate_sleep=0)
-    assert calls == []
+    replay = run_fetch(cache_dir=cache, calendar_path=cal, today="20260105",
+                       fetch_fn=fetch_fn, rate_sleep=0)
+    assert calls == ["20260103"]
+    assert replay["fetched"] == []
+    assert replay["empty_days"] == ["20260103"]
 
 
 def test_run_fetch_types_api_failure_never_silent(tmp_path: Path) -> None:
@@ -363,3 +367,117 @@ def test_freshness_court_corrupt_manifest_degrades_loud(tmp_path: Path, caplog) 
     assert court_row["regime_drift"] == {"checked": False, "drift": False,
                                          "changed_sessions": []}
     assert any("manifest" in r.message for r in caplog.records)
+
+
+# ---- R234 Op1: lhb 空 marker 永久孔家族 (sentinel 数据感知 + fetcher frontier 复探) ----
+
+from fetch_lhb_daily import LHB_MARKER_BYTES, is_lhb_marker_file  # noqa: E402
+
+
+def _write_real_lhb(cache: Path, session: str) -> None:
+    _lhb_frame(session).to_csv(cache / f"{session}.csv", index=False)
+
+
+def _write_marker_lhb(cache: Path, session: str) -> None:
+    (cache / f"{session}.csv").write_bytes(LHB_MARKER_BYTES)
+
+
+def test_freshness_lhb_marker_is_not_fresh(tmp_path: Path) -> None:
+    # 表头空 marker 顶替真数据 = 门静默绿的缺陷形态: marker@expected 必须
+    # 不算鲜, latest 回溯到最近真实数据日 → stale 响亮
+    cal = _build_world(tmp_path, with_lhb=False)
+    lhb = tmp_path / "data/lhb_cache"
+    lhb.mkdir(parents=True)
+    _write_real_lhb(lhb, "20260103")
+    _write_marker_lhb(lhb, "20260105")
+    report = check_freshness(repo_root=tmp_path, calendar_path=cal, today="20260106")
+    row = report["datasets"][1]
+    assert row["dataset"] == "lhb"
+    assert row["latest"] == "20260103"
+    assert row["stale"] is True
+
+
+def test_freshness_lhb_all_markers_is_stale(tmp_path: Path) -> None:
+    # 全 marker 世界: 无任何真实数据 → latest=None → stale (绝不因文件存在而绿)
+    cal = _build_world(tmp_path, with_lhb=False)
+    lhb = tmp_path / "data/lhb_cache"
+    lhb.mkdir(parents=True)
+    _write_marker_lhb(lhb, "20260103")
+    _write_marker_lhb(lhb, "20260105")
+    report = check_freshness(repo_root=tmp_path, calendar_path=cal, today="20260106")
+    row = report["datasets"][1]
+    assert row["latest"] is None
+    assert row["stale"] is True
+
+
+def test_freshness_lhb_marker_behind_real_data_is_fresh(tmp_path: Path) -> None:
+    # marker 落在更晚真实数据之后 = 已定居的历史空洞: latest=真实数据日,
+    # 门按真实覆盖判鲜 (数据语义, 非文件名字典序)
+    cal = _build_world(tmp_path, with_lhb=False)
+    lhb = tmp_path / "data/lhb_cache"
+    lhb.mkdir(parents=True)
+    _write_marker_lhb(lhb, "20260103")
+    _write_real_lhb(lhb, "20260105")
+    report = check_freshness(repo_root=tmp_path, calendar_path=cal, today="20260106")
+    row = report["datasets"][1]
+    assert row["latest"] == "20260105"
+    assert row["stale"] is False
+
+
+def test_freshness_bars_semantics_ignores_marker_concept(tmp_path: Path) -> None:
+    # bars 逐会话语义逐字节不变: 文件内容形态 (哪怕仅表头) 不参与判定 —
+    # bars 无 marker 形态, 数据感知是 lhb 专属
+    cal = _build_world(tmp_path, with_lhb=False)
+    (tmp_path / "data/research/btst_court/raw/daily").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "data/research/btst_court/raw/daily/daily_20260105.csv").write_bytes(
+        LHB_MARKER_BYTES)
+    report = check_freshness(repo_root=tmp_path, calendar_path=cal, today="20260106")
+    row = report["datasets"][0]
+    assert row["dataset"] == "bars"
+    assert row["latest"] == "20260105"
+    assert row["stale"] is False
+
+
+def test_run_fetch_frontier_marker_reprobed_and_lands(tmp_path: Path) -> None:
+    # frontier marker (已尝试但无数据) 必须被复探: 发布晚到时数据落地,
+    # 真实文件替换 marker — 修复『marker=终态』的永久缺失形态
+    cal = _write_calendar(tmp_path, CAL)
+    cache = tmp_path / "lhb_cache"
+    cache.mkdir()
+    _write_real_lhb(cache, "20260101")
+    _write_marker_lhb(cache, "20260102")
+    calls: list[str] = []
+
+    def fetch_fn(session: str):
+        calls.append(session)
+        return _lhb_frame(session)
+
+    summary = run_fetch(cache_dir=cache, calendar_path=cal, today="20260105",
+                        fetch_fn=fetch_fn, rate_sleep=0)
+    # 缺集 = 02 (marker 复探) + 03 (真实缺口); 01 真实数据零调用; 05 超出期望
+    assert calls == ["20260102", "20260103"]
+    assert summary["fetched"] == ["20260102", "20260103"]
+    assert not is_lhb_marker_file(cache / "20260102.csv")
+    assert (cache / "20260102.csv").read_text().startswith("trade_date,ts_code,exalter")
+
+
+def test_run_fetch_frontier_marker_still_empty_rewrites_and_discloses(tmp_path: Path) -> None:
+    # 复探仍空 → marker 字节原样重写 (已尝试标记刷新) + empty_days 如实披露,
+    # 次夜继续复探 — 不再永久钉死
+    cal = _write_calendar(tmp_path, CAL)
+    cache = tmp_path / "lhb_cache"
+    cache.mkdir()
+    _write_real_lhb(cache, "20260101")
+    _write_marker_lhb(cache, "20260102")
+    calls: list[str] = []
+
+    def fetch_fn(session: str):
+        calls.append(session)
+        return None
+
+    summary = run_fetch(cache_dir=cache, calendar_path=cal, today="20260103",
+                        fetch_fn=fetch_fn, rate_sleep=0)
+    # expected = T-1 = 0102, 缺集恰为该 frontier marker 本体
+    assert calls == ["20260102"]
+    assert summary["empty_days"] == ["20260102"]
+    assert (cache / "20260102.csv").read_bytes() == LHB_MARKER_BYTES

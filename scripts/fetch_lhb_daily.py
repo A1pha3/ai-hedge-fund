@@ -9,10 +9,14 @@
 - 旧实现 ``except: pass`` 静默吞错 → lhb 自 2026-07-07 静默死亡 53 天无人知。
   本实现任何 API/IO 失败类型化退出 (rc=1, JSON ``{"ok": false, "code": ...}}``),
   绝不静默。
-- 空返回日落**表头空文件**标记"已尝试" — 否则永久无榜日会让续传窗口每次都
-  从同一位置重试, 永远追不上日历 (新鲜度仪表以文件覆盖度为新鲜信号)。
+- 空返回日落**表头空文件**标记"已尝试" (恰等 LHB_MARKER_BYTES, 判定单一来源)
+  — 追平边界 = 最近**真实数据**日 (R234): frontier marker 逐夜复探直到数据落地
+  (发布晚到不再永久缺失), 历史 marker 被更晚真实数据定居后不回访 — 防追平窗
+  卡死的原目的由 max(真实数据) 边界保持, marker 退为诚实披露 + 新鲜度仪表
+  (数据感知) 的响亮信号。
 
-幂等: 已存在的日文件零 API 调用跳过。限速: 相邻调用间 rate_sleep 秒。
+幂等: 真实数据日文件零 API 调用跳过; frontier marker 每轮恰重探一次。限速:
+相邻调用间 rate_sleep 秒。
 
 用法 (uv run, 仓库根):
     uv run python scripts/fetch_lhb_daily.py
@@ -37,6 +41,20 @@ LHB_COLUMNS = [
     "trade_date", "ts_code", "exalter", "buy", "buy_rate",
     "sell", "sell_rate", "net_buy", "side", "reason",
 ]
+
+# 空 marker 恰等字节 (run_fetch 对空返回日落盘的『已尝试』标记) — 判定单一来源,
+# sentinel 数据感知 (R234) 与复探语义共用, 两面永不分叉
+LHB_MARKER_BYTES = (",".join(LHB_COLUMNS) + "\n").encode("utf-8")
+
+
+def is_lhb_marker_file(path: Path) -> bool:
+    """该文件是否为表头空 marker。size 快路径先行 (marker ~75B vs 真实 ~100KB)。"""
+    try:
+        if path.stat().st_size != len(LHB_MARKER_BYTES):
+            return False
+        return path.read_bytes() == LHB_MARKER_BYTES
+    except OSError:
+        return False
 
 
 class LhbFetchError(RuntimeError):
@@ -112,15 +130,24 @@ def run_fetch(
     expected = expected_session(calendar_path, today)
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached = _cached_sessions(cache_dir)
+    # R234: 表头空 marker (已尝试标记) 不算数据 — marker 顶替真数据会让
+    # 追平窗与新鲜度仪表两面同时失明。真实数据日才是追平边界与幂等基线。
+    real = {s for s in cached
+            if not is_lhb_marker_file(cache_dir / f"{s}.csv")}
     sessions = load_calendar_sessions(calendar_path)
     if start is None:
-        # 日更追平语义 (R58): 从最新缓存之后到期望会话
-        missing = [s for s in sessions if expected >= s > max(cached, default="")]
-    else:
-        # 有界回补窗 (R61): [start, expected] 内所有未缓存会话 —
-        # 缓存最晚位置无关 (回补既有缓存之前的历史正是本语义的存在理由)
+        # 日更追平语义 (R58; R234 修订): 边界 = 最近真实数据日 (非最新文件)。
+        # frontier marker 计入缺口逐夜复探直到数据落地 (发布晚到 >22h 不再
+        # 永久缺失); 历史 marker 已被更晚真实数据定居, 不回访。
+        frontier = max(real, default="")
         missing = [s for s in sessions
-                   if start <= s <= expected and s not in cached]
+                   if expected >= s > frontier and s not in real]
+    else:
+        # 有界回补窗 (R61): [start, expected] 内所有非真实数据会话 —
+        # 缓存最晚位置无关 (回补既有缓存之前的历史正是本语义的存在理由);
+        # 窗内 marker 同被复探 (显式回补即修复已知空洞)
+        missing = [s for s in sessions
+                   if start <= s <= expected and s not in real]
     fetched, empty_days = [], []
     for session in missing:
         try:

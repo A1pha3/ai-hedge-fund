@@ -31,7 +31,12 @@ import pandas as pd
 
 import logging
 
-from fetch_lhb_daily import LhbFetchError, expected_session, load_calendar_sessions
+from fetch_lhb_daily import (
+    LhbFetchError,
+    expected_session,
+    is_lhb_marker_file,
+    load_calendar_sessions,
+)
 
 _SCRIPTS = Path(__file__).resolve().parent
 if str(_SCRIPTS) not in sys.path:
@@ -63,10 +68,8 @@ SESSION_FILE_PREFIXES = {"bars": "daily_", "lhb": ""}
 COURT_LAG_TOLERANCE = 3
 
 
-def _latest_session_file(directory: Path, prefix: str) -> str | None:
-    """逐会话语义: 目录内会话命名文件的最大 YYYYMMDD。"""
-    if not directory.is_dir():
-        return None
+def _session_tokens(directory: Path, prefix: str) -> list[str]:
+    """目录内会话命名文件的 YYYYMMDD token 列表 (prefix 剥离)。"""
     sessions = []
     for p in directory.iterdir():
         stem = p.stem
@@ -75,7 +78,31 @@ def _latest_session_file(directory: Path, prefix: str) -> str | None:
         token = stem[len(prefix):] if prefix else stem
         if len(token) == 8 and token.isdigit():
             sessions.append(token)
+    return sessions
+
+
+def _latest_session_file(directory: Path, prefix: str) -> str | None:
+    """逐会话语义: 目录内会话命名文件的最大 YYYYMMDD。"""
+    if not directory.is_dir():
+        return None
+    sessions = _session_tokens(directory, prefix)
     return max(sessions) if sessions else None
+
+
+def _latest_lhb_session(directory: Path) -> str | None:
+    """lhb 数据感知 (R234): frontier 回溯跳过表头空 marker。
+
+    fetch_lhb_daily 对空返回日落表头空文件标记"已尝试" — 若按文件名判鲜,
+    marker 顶替真数据使门静默绿, 恰在唯一需要响亮的形态 (marker=无数据)
+    失明。此处从最大 stem 向下找首个非 marker 文件; marker 判定与 fetcher
+    复探语义共用 is_lhb_marker_file 单一来源, 两面永不分叉。
+    """
+    if not directory.is_dir():
+        return None
+    for token in sorted(_session_tokens(directory, prefix=""), reverse=True):
+        if not is_lhb_marker_file(directory / f"{token}.csv"):
+            return token
+    return None
 
 
 def _latest_court_signal(path: Path) -> str | None:
@@ -119,7 +146,9 @@ def check_freshness(
     rows = []
     for name, relpath, semantics in DATASETS:
         path = repo_root / relpath
-        if name in SESSION_FILE_PREFIXES:
+        if name == "lhb":
+            latest = _latest_lhb_session(path)
+        elif name in SESSION_FILE_PREFIXES:
             latest = _latest_session_file(path, SESSION_FILE_PREFIXES[name])
         elif semantics == "court":
             latest = _latest_court_signal(path)
