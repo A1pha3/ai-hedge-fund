@@ -559,7 +559,22 @@ class TestEarlyAlignStep:
     指纹漂移 → 经 R229 行为等价门 (R241 修复) 自动重建 early 表, 绝不
     --rebuild-force 绕门; early 表缺席/损坏/窗口缺失/当前指纹不可读 →
     typed skip (判定面建立是人为决策, 编排器绝不擅自发明); 门拒绝 →
-    rebuild_failed typed 披露, fail-open 不改 ok 语义。"""
+    rebuild_failed typed 披露, fail-open 不改 ok 语义。
+
+    provenance (R242 Op2 对抗收口, 2026-09-17): 11 变异探针隔离 worktree
+    实跑, 基线 46 先绿在先, 11/11 TEETH 零 SURVIVOR, 主仓树全程零污染 —
+    M1 接线摘除 10 failed / M2 漂移条件翻转 7 / M3 force 旗标逃逸 4 / M4
+    窗口派生错表 5 / M5 rebuild_failed 披露摘除 2 恰正中双门拒钉 / M6
+    不可读披露摘除 1 恰正中 / M8 absent skip 改 fail-closed raise 2 / M9
+    重建后指纹复读伪造 1 正中 drift 主钉 / M10 raw_dir 错表 4。如实入册:
+    M7 原探针构造退化为接线摘除 (杀伤面与 M1 重叠, 非真步序翻转), 审查后
+    以 M7b (early_align 调用真移到诊断后) 补跑 — 恰 1 failed 正中
+    test_early_align_runs_between_build_and_reconcile 的精确 index 断言,
+    步序位置语义由该钉承重。已知限界: 探针针对本钉族, 不覆盖 fetch/build
+    既有步 (其由 R93-R199 既有钉承接)。RED 期自捕: 本类初版 7 处
+    `"event_tables_early" in c[0]` 列表成员过滤断言恒 False (vacuous),
+    drift 主测试经 healing 仿真端到端击穿后修正为 join 子串检查。
+    """
 
     FP_PROD = {"btst_breakout_sha256": "f" * 64, "exit_policy_sha256": "a" * 64}
     FP_EARLY = {"btst_breakout_sha256": "0" * 64, "exit_policy_sha256": "a" * 64}
