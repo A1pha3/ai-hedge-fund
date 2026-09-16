@@ -40,6 +40,22 @@ R239 Op1 修复 (R238 frontier 候选④收窄; 测试先行 RED→GREEN): G3 �
 怪点钉显式更新为修复后语义并对修复前实现 RED (改写后 exact 1 failed),
 scripts/ob_court_build.py 一行顺序对调 (replace 在前 [:8] 在后) 转 GREEN;
 紧凑形态行为逐字节不变, 其余 32 钉/测零改动通过; src/ 生产代码零改动。
+
+R239 Op2 对抗收口 (R234-R238 Op2 同构; 探针驱动器过程证据 /tmp 不入库):
+14 变异探针隔离 worktree 实跑定谳 (基线 33 先绿在先; 逐探针仅变异
+scripts/ob_court_build.py 单文件 + 精确串替换恰一次 + 定向 pytest 退出码
+判定 + worktree 逐次新建销毁 + sha256 逐字节还原断言 + 树状态断言 +
+PYTHONDONTWRITEBYTECODE=1 + 跑前清 __pycache__) — M1 顺序回退 (重引怪点,
+恰被本文件 R239 改写钉单独捕获 = 唯一杀手实证) / M2 replace 摘除 /
+M4 [:6] 截断漂移 / M5 归一化空转 / M6 分隔符错置换 / M7 setup 过滤摘除 /
+M8 容差放宽 / M9 details 截断摘除 / M10 None→0 摘除 / M11 absent details
+键去归一化 / M12 ticker 键错字段 / M13 matched 计数漂移 / M14 absent 计数
+漂移, 各恰 ≥1 failed — **13/14 TEETH**; **1 已知等价限界如实入册**: M3
+[:8] 截断摘除在可达域等价 (R238 M13 曾被怪点钉捕获, 其锚正是被本修复
+有意移除的旧行为钉; 归一化后 ISO/紧凑均恰 8 位, 生产 panel 由管道生成
+恒 8 位紧凑 %Y%m%d, >8 位输入不可达, [:8] 属防御深度) — 同 R238 容差
+恰边界先例, 不为不可达域补钉不虚报覆盖。测试逻辑零改动, scripts/src
+生产代码零改动 (宪法 #2)。
 """
 
 from __future__ import annotations
