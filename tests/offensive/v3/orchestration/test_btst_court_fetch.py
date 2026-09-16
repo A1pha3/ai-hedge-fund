@@ -164,3 +164,253 @@ class TestEarlyWindowRawDir:
         assert floor == "20220104"
         assert "20220104" >= floor  # 早期会话放行
         assert not ("20220104" >= fetch_mod.WINDOW_A_START)  # 缺省过滤本会滤掉
+
+
+# ---------- R235 Op1: fetch 级守卫四面单元钉 (退避/原子写/持久 None 不落盘/sw fail-loud) ----------
+#
+# R51/R88 已钉 bad-schema 跳过与空返回 sleep; 本节钉住其余从未有单元钉的守卫:
+# _fetch_retry 指数退避、_write_atomic_csv 原子替换语义、数据源持久失败 (None) 的
+# 不落盘续传纪律、fetch_sw_membership 全败 fail-loud。全部钉住当前行为 (行为冻结):
+# 未来任何回退 (退避丢失/半截 csv 落盘/None 日落盘/sw 静默空文件) 当场红。
+
+class _AlwaysRaisePro:
+    """数据源持续异常 (网络/限流耗尽) — _fetch_retry 每日 _MAX_RETRY 次尝试后 None。"""
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+
+class _DailyRaisePro(_AlwaysRaisePro):
+    def daily(self, trade_date: str, fields: str):
+        self.calls.append(trade_date)
+        raise RuntimeError("source down")
+
+
+class _LuRaisePro(_AlwaysRaisePro):
+    def limit_list_d(self, trade_date: str, limit_type: str):
+        self.calls.append(trade_date)
+        raise RuntimeError("source down")
+
+
+class _PatchSleep:
+    """替换模块级 time.sleep 为记录器 — 退避序列逐值断言且零真实等待。"""
+
+    def __init__(self) -> None:
+        self.sleeps: list[float] = []
+        self._real = fetch_mod.time.sleep
+
+    def __enter__(self) -> list[float]:
+        fetch_mod.time.sleep = self.sleeps.append  # type: ignore[assignment]
+        return self.sleeps
+
+    def __exit__(self, *exc) -> None:
+        fetch_mod.time.sleep = self._real
+
+
+class TestFetchRetryBackoff:
+    """G1: _fetch_retry 指数退避纪律 (1.0→2.0→4.0, _MAX_RETRY=4 次尝试)。"""
+
+    def test_persistent_failure_exact_delay_sequence_then_none(self, capsys):
+        attempts: list[int] = []
+
+        def _call() -> pd.DataFrame:
+            attempts.append(1)
+            raise RuntimeError("source down")
+
+        with _PatchSleep() as sleeps:
+            result = fetch_mod._fetch_retry(_call, label="daily 20260101")
+
+        assert result is None
+        assert len(attempts) == fetch_mod._MAX_RETRY == 4
+        assert sleeps == [1.0, 2.0, 4.0]
+        out = capsys.readouterr().out
+        assert "[fail]" in out
+        assert "daily 20260101" in out
+        assert "source down" in out
+
+    def test_success_after_two_failures_no_further_sleep(self):
+        attempts: list[int] = []
+
+        def _call() -> pd.DataFrame:
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise RuntimeError("flaky")
+            return _good_frame()
+
+        with _PatchSleep() as sleeps:
+            result = fetch_mod._fetch_retry(_call, label="daily 20260102")
+
+        assert result is not None
+        assert len(attempts) == 3
+        assert sleeps == [1.0, 2.0]
+
+    def test_first_try_success_zero_sleep(self):
+        with _PatchSleep() as sleeps:
+            result = fetch_mod._fetch_retry(_good_frame, label="daily 20260103")
+
+        assert result is not None
+        assert sleeps == []
+
+
+class TestAtomicCsvWrite:
+    """G2: _write_atomic_csv 原子替换语义 — 目标 csv 要么完整要么不存在。"""
+
+    def test_write_replaces_target_and_leaves_no_tmp(self, tmp_path):
+        target = tmp_path / "daily_20260101.csv"
+        fetch_mod._write_atomic_csv(target, _good_frame(rows=3))
+
+        assert target.exists()
+        landed = pd.read_csv(target)
+        assert landed.columns.tolist() == fetch_mod._DAILY_COLS
+        assert len(landed) == 3
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_write_over_existing_target_final_content_wins(self, tmp_path):
+        target = tmp_path / "daily_20260101.csv"
+        fetch_mod._write_atomic_csv(target, _good_frame(rows=1))
+        fetch_mod._write_atomic_csv(target, _good_frame(rows=5))
+
+        assert len(pd.read_csv(target)) == 5
+        assert list(tmp_path.glob("*.tmp")) == []
+
+    def test_write_failure_leaves_target_absent(self, tmp_path):
+        target = tmp_path / "daily_20260101.csv"
+        broken = _good_frame()
+
+        def _boom(*args, **kwargs):
+            raise OSError("disk full")
+
+        broken.to_csv = _boom  # type: ignore[method-assign]
+
+        with pytest.raises(OSError):
+            fetch_mod._write_atomic_csv(target, broken)
+
+        assert not target.exists()  # 半截 csv 绝不顶替目标
+
+
+class TestPersistentNoneDays:
+    """G3: 数据源持久失败 (_fetch_retry→None) 的日不落盘且循环继续。"""
+
+    def test_daily_all_none_days_not_landed_loop_continues(self, fetch_env):
+        tmp_path, sleeps = fetch_env
+        pro = _DailyRaisePro()
+
+        ok, skipped = fetch_mod.fetch_daily_panel(pro, ["20260101", "20260102"])
+
+        assert (ok, skipped) == (0, 0)
+        assert not (tmp_path / "daily" / "daily_20260101.csv").exists()
+        assert not (tmp_path / "daily" / "daily_20260102.csv").exists()
+        # 每日 3 次退避 sleep + 1 次 rate-limit sleep = 4 sleeps/日, 循环未中止
+        assert len(sleeps) == 8
+        # 每日恰 _MAX_RETRY 次尝试 (退避重试), 两日均被触达 (循环未中止)
+        assert pro.calls.count("20260101") == fetch_mod._MAX_RETRY
+        assert pro.calls.count("20260102") == fetch_mod._MAX_RETRY
+        # 缺日进入调用方 missing 汇总口径 (文件存在性真值)
+        missing = [
+            d
+            for d in ("20260101", "20260102")
+            if not (tmp_path / "daily" / f"daily_{d}.csv").exists()
+        ]
+        assert missing == ["20260101", "20260102"]
+
+    def test_daily_none_day_then_healthy_day_lands(self, fetch_env):
+        """持久失败日之后循环继续 — 恢复日正常落盘 (续传语义)。"""
+        tmp_path, _ = fetch_env
+
+        class _RecoveringPro(_AlwaysRaisePro):
+            def __init__(self) -> None:
+                super().__init__()
+                self.bad_calls = 0
+
+            def daily(self, trade_date: str, fields: str):
+                self.calls.append(trade_date)
+                if trade_date == "20260101":
+                    self.bad_calls += 1
+                    raise RuntimeError("source down")
+                return _good_frame()
+
+        pro = _RecoveringPro()
+        ok, skipped = fetch_mod.fetch_daily_panel(pro, ["20260101", "20260102"])
+
+        assert (ok, skipped) == (1, 0)
+        assert not (tmp_path / "daily" / "daily_20260101.csv").exists()
+        assert (tmp_path / "daily" / "daily_20260102.csv").exists()
+        assert pro.bad_calls == 4  # 失败日恰好 _MAX_RETRY 次尝试, 不多不少
+
+    def test_limit_list_none_day_not_landed_loop_continues(self, fetch_env):
+        tmp_path, _ = fetch_env
+        pro = _LuRaisePro()
+
+        ok, skipped = fetch_mod.fetch_limit_lists(pro, ["20260101", "20260102"])
+
+        assert (ok, skipped) == (0, 0)
+        assert not (tmp_path / "limit_up" / "lu_20260101.csv").exists()
+        assert not (tmp_path / "limit_up" / "lu_20260102.csv").exists()
+        assert pro.calls.count("20260101") == fetch_mod._MAX_RETRY
+        assert pro.calls.count("20260102") == fetch_mod._MAX_RETRY
+
+
+class TestSwMembershipGuard:
+    """G4: fetch_sw_membership 全败 fail-loud + 已存在跳过 + 混合成功原子落盘。"""
+
+    @pytest.fixture()
+    def sw_env(self, tmp_path, monkeypatch):
+        codes_dir = tmp_path / "data" / "industry_index_cache"
+        codes_dir.mkdir(parents=True)
+        (codes_dir / "_industry_codes.json").write_text(
+            '{"801010": "农林牧渔", "801020": "采掘"}', encoding="utf-8"
+        )
+        monkeypatch.chdir(tmp_path)
+        raw = tmp_path / "raw_sw"
+        sleeps: list[float] = []
+        monkeypatch.setattr(fetch_mod.time, "sleep", sleeps.append)
+        return tmp_path, raw, sleeps
+
+    def test_all_l1_fail_systemexit_no_empty_file(self, sw_env):
+        _, raw, _ = sw_env
+
+        class _AllFailPro:
+            def index_member_all(self, l1_code: str):
+                raise RuntimeError("source down")
+
+        with pytest.raises(SystemExit, match="SW membership fetch"):
+            fetch_mod.fetch_sw_membership(_AllFailPro(), raw_dir=raw)
+
+        assert not (raw / "sw_members.csv").exists()  # 绝不落盘空文件
+
+    def test_existing_file_skips_all_calls(self, sw_env):
+        _, raw, _ = sw_env
+        raw.mkdir(parents=True)
+        (raw / "sw_members.csv").write_text("l1_code\n801010\n", encoding="utf-8")
+
+        class _CountingPro:
+            def __init__(self) -> None:
+                self.calls: list[str] = []
+
+            def index_member_all(self, l1_code: str):
+                self.calls.append(l1_code)
+                raise AssertionError("must not be called")
+
+        pro = _CountingPro()
+        out = fetch_mod.fetch_sw_membership(pro, raw_dir=raw)
+
+        assert out == raw / "sw_members.csv"
+        assert pro.calls == []
+
+    def test_mixed_success_lands_merged_csv_no_tmp(self, sw_env):
+        _, raw, _ = sw_env
+
+        class _HalfPro:
+            def index_member_all(self, l1_code: str):
+                if l1_code == "801010.SI":
+                    return pd.DataFrame(
+                        {"l1_code": ["801010.SI"], "con": ["000001.SZ"]}
+                    )
+                raise RuntimeError("flaky l1")
+
+        out = fetch_mod.fetch_sw_membership(_HalfPro(), raw_dir=raw)
+
+        assert out == raw / "sw_members.csv"
+        landed = pd.read_csv(out)
+        assert landed["l1_code"].tolist() == ["801010.SI"]
+        assert list(raw.glob("*.tmp")) == []
