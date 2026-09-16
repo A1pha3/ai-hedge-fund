@@ -126,6 +126,51 @@ def test_none_vs_nan_object_column_allows(tmp_path):
     assert verdict.ok is True, verdict.reason
 
 
+def test_full_precision_float_inmemory_vs_persisted_prior_allows(tmp_path):
+    """R241 生产实锤回归: 内存全精度候选 vs CSV 持久化先表恒误拒缺陷.
+
+    pandas to_csv 对 float64 截断 ~15 位有效数字 (0.38997000000000004 →
+    '0.38997', -0.006928406466512715 → '-0.0069284064665127'), 先表是持久化
+    产物 (截断后回读) 而候选是内存帧 (全精度) — 修复前 .equals() 末位必不等,
+    R229 门对任何含不可精确表示浮点的表恒 overlap_mismatch (2026-09-17
+    early 表重建生产首战误拒; CSV-vs-CSV 全表逐列 diff 零差异 = 行为等价).
+    门要回答的是「重建后的持久化产物与既有持久化产物是否行级一致」,
+    故候选须先过与写侧同一序列化 round-trip 再比对。
+    """
+    rows = _prior_rows()
+    rows[0]["trigger_strength"] = 0.38997000000000004
+    rows[1]["gross_ret_t10"] = -0.006928406466512715
+    prior_path = _write_prior(tmp_path, rows)
+    candidate = _candidate(rows)
+    # 候选与先表同源同值 — 仅「内存全精度 vs CSV 持久化精度」差异
+    verdict = equivalence_verdict(prior_path, WINDOW, candidate)
+    assert verdict.ok is True, verdict.reason
+
+
+def test_persisted_roundtrip_full_precision_value_mutation_still_rejects(tmp_path):
+    """精度归一不得吞掉真实值变异: 全精度内存帧的真实行为变化仍类型化拒绝."""
+    rows = _prior_rows()
+    rows[0]["trigger_strength"] = 0.38997000000000004
+    prior_path = _write_prior(tmp_path, rows)
+    mutated = [dict(rows[0], trigger_strength=0.41197000000000004)] + rows[1:]
+    verdict = equivalence_verdict(prior_path, WINDOW, _candidate(mutated))
+    assert verdict.ok is False
+    assert verdict.reason == "overlap_mismatch"
+
+
+def test_full_precision_roundtrip_production_scale_frame_allows(tmp_path):
+    """生产规模 (4161 行级形态) 的全精度等价帧放行 — 封住按帧大小条件化
+    round-trip 的作弊类 (小帧 round-trip / 大帧旁路在单测里不可见)."""
+    scale = 150
+    rows = [
+        _row(f"{600000 + (i % 400)}.SH", 20250701 + (i % 3), strength=0.38997000000000004 + i * 1e-9, ret=-0.006928406466512715 + i * 1e-12)
+        for i in range(scale)
+    ]
+    prior_path = _write_prior(tmp_path, rows)
+    verdict = equivalence_verdict(prior_path, WINDOW, _candidate(rows))
+    assert verdict.ok is True, verdict.reason
+
+
 # ---------- A2: 类型化拒绝面 ----------
 
 
@@ -262,6 +307,23 @@ def test_gate_equivalence_ok_emits_proof_fields(tmp_path):
     assert proof["overlap_window"] == {"start": 20250701, "end": 20250703}
     assert proof["key_columns"] == list(EVENT_KEY_COLUMNS)
     assert "formula_change_forced" not in fields
+
+
+def test_gate_full_precision_drift_equivalence_ok_emits_proof(tmp_path):
+    """R241 同缺陷的 gate 级回归: 全精度等价重建经门放行并披露 proof."""
+    rows = _prior_rows()
+    rows[0]["trigger_strength"] = 0.38997000000000004
+    rows[1]["gross_ret_t10"] = -0.006928406466512715
+    prior_path = _write_prior(tmp_path, rows)
+    gate = evaluate_formula_change_gate(
+        _manifest("aa"), prior_path, "bb", _candidate(rows), force=False
+    )
+    assert gate.allowed is True
+    assert gate.rejection_reason is None
+    fields = gate.manifest_fields
+    assert fields["formula_change_equivalence_verified"] is True
+    assert fields["prior_formula_fingerprint"] == "aa"
+    assert fields["equivalence_proof"]["overlap_events"] == 3
 
 
 def test_gate_equivalence_failure_rejects(tmp_path):

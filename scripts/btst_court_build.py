@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import subprocess
 import sys
@@ -417,6 +418,26 @@ def _normalize_object_nulls(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+def _persisted_roundtrip(frame: pd.DataFrame, suffix: str) -> pd.DataFrame:
+    """候选帧经与写入侧同一序列化 round-trip 后回读 (R241 Op2).
+
+    canonical 比对形态 = 持久化产物: 内存帧是全精度 float64, 而先表是
+    CSV 持久化产物 (to_csv 截断 ~15 位有效数字), 直接逐值比对使任何含
+    不可精确表示浮点的表在真实指纹漂移日恒 overlap_mismatch (R229 门
+    2026-09-17 early 表重建生产首战误拒, CSV-vs-CSV 全表零差异实证行为
+    等价)。parquet 后缀镜像写侧 to_parquet 优先级。
+    """
+    buffer = io.BytesIO()
+    if suffix == ".parquet":
+        frame.to_parquet(buffer, index=False)
+        buffer.seek(0)
+        return pd.read_parquet(buffer)
+    # 压缩与否不改 to_csv 的值序列化路径 — 裸文本缓冲让 read_csv 可直接解析
+    frame.to_csv(buffer, index=False)
+    buffer.seek(0)
+    return pd.read_csv(buffer)
+
+
 def equivalence_verdict(
     prior_table_path: Path | str | None,
     prior_window: dict,
@@ -425,7 +446,8 @@ def equivalence_verdict(
 ) -> EquivalenceVerdict:
     """候选表与既有表在重叠窗口的行为等价实证 (纯函数; 只读先表).
 
-    ok 仅当: 先表可读、双方 key 无重复、列集一致、dtype 按先表对齐、
+    ok 仅当: 先表可读、双方 key 无重复、列集一致、候选先过持久化序列化
+    round-trip (R241 Op2, canonical = 持久化形态)、dtype 按先表对齐、
     重叠窗口行 key 排序后逐值相等。任何形态分歧带类型化 reason 拒绝 —
     绝不静默去重/静默截断窗口。
     """
@@ -444,7 +466,8 @@ def equivalence_verdict(
     except (KeyError, TypeError, ValueError):
         return EquivalenceVerdict(False, "prior_window_invalid", key_columns=keys)
     window = {"start": window_start, "end": window_end}
-    cand = candidate.loc[:, list(prior.columns)].copy()
+    cand = _persisted_roundtrip(candidate, Path(prior_table_path).suffix)
+    cand = cand.loc[:, list(prior.columns)].copy()
     for col in prior.columns:
         try:
             cand[col] = cand[col].astype(prior[col].dtype)
