@@ -520,3 +520,271 @@ class TestShadowRecordStep:
         assert "ledger corrupt" in str(status["shadow_record"]["error"])
         assert status["shadow_pack"]["rc"] == 0  # pack 照跑 (读既有记录)
         assert status["ok"] is True
+
+
+class _EarlyScenarioRunner(_RecordingRunner):
+    """early_align 情景 runner: 按 args 元组精确路由 rc/err (early rebuild 与
+    生产 build 的 args[0] 同名, 基类脚本名路由不够用), 并在 early rebuild
+    成功时把 early manifest 指纹改写为生产指纹 (真实重建写盘行为的等价仿真;
+    rc!=0 = 门拒绝, 不改盘 — 真实门拒绝本就不落盘)。"""
+
+    def __init__(self, root: Path, rc_by_args: dict[tuple[str, ...], int] | None = None,
+                 err_by_args: dict[tuple[str, ...], str] | None = None,
+                 heal: bool = True):
+        super().__init__()
+        self._root = root
+        self._rc_by_args = rc_by_args or {}
+        self._err_by_args = err_by_args or {}
+        self._heal = heal
+
+    def __call__(self, args: list[str], cwd: Path, timeout_s: int):
+        self.calls.append((list(args), cwd, timeout_s))
+        key = tuple(args)
+        rc = self._rc_by_args.get(key, 0)
+        err = self._err_by_args.get(key, "")
+        if rc == 0 and self._heal and any("event_tables_early" in a for a in args):
+            early_dir = self._root / "data/research/btst_court/event_tables_early"
+            prod_dir = self._root / COURT_TABLE_DIR_REL
+            early = json.loads((early_dir / "manifest_v1.json").read_text(encoding="utf-8"))
+            prod = json.loads((prod_dir / "manifest_v1.json").read_text(encoding="utf-8"))
+            early["formula_fingerprint"] = prod["formula_fingerprint"]
+            (early_dir / "manifest_v1.json").write_text(
+                json.dumps(early, ensure_ascii=False), encoding="utf-8"
+            )
+        return rc, "out", err
+
+
+class TestEarlyAlignStep:
+    """R242 Op1: early 表指纹自愈对齐步 — build 成功后、reconcile/诊断前;
+    指纹漂移 → 经 R229 行为等价门 (R241 修复) 自动重建 early 表, 绝不
+    --rebuild-force 绕门; early 表缺席/损坏/窗口缺失/当前指纹不可读 →
+    typed skip (判定面建立是人为决策, 编排器绝不擅自发明); 门拒绝 →
+    rebuild_failed typed 披露, fail-open 不改 ok 语义。"""
+
+    FP_PROD = {"btst_breakout_sha256": "f" * 64, "exit_policy_sha256": "a" * 64}
+    FP_EARLY = {"btst_breakout_sha256": "0" * 64, "exit_policy_sha256": "a" * 64}
+    EARLY_BUILD_ARGS = [
+        "scripts/btst_court_build.py",
+        "--start", "20220104",
+        "--raw-dir", "data/research/btst_court/raw_early",
+        "--table-dir", "data/research/btst_court/event_tables_early",
+    ]
+
+    def _write_early_manifest(self, root: Path, manifest: object) -> None:
+        table_dir = root / "data/research/btst_court/event_tables_early"
+        table_dir.mkdir(parents=True, exist_ok=True)
+        payload = (
+            json.dumps(manifest, ensure_ascii=False)
+            if not isinstance(manifest, str)
+            else manifest
+        )
+        (table_dir / "manifest_v1.json").write_text(payload, encoding="utf-8")
+
+    def test_drift_triggers_early_rebuild_with_derived_window_and_paths(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        early = status["early_align"]
+        assert early["action"] == "aligned"
+        assert early["window_start"] == "20220104"
+        assert early["prior_fingerprint"] == self.FP_EARLY
+        assert early["current_fingerprint"] == self.FP_PROD
+        assert early["rc"] == 0 and early["error"] is None
+        rebuild_calls = [c for c in runner.calls if "event_tables_early" in " ".join(c[0])]
+        assert len(rebuild_calls) == 1
+        args, cwd, timeout_s = rebuild_calls[0]
+        assert args == self.EARLY_BUILD_ARGS
+        assert "--rebuild-force" not in args  # 等价门裁决, 编排器绝不绕门
+        assert cwd == tmp_path
+        assert timeout_s == 1800  # 与生产 build 同级超时
+        assert status["ok"] is True
+
+    def test_in_sync_makes_no_extra_call(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["early_align"] == {"action": "in_sync"}
+        assert not any("event_tables_early" in " ".join(c[0]) for c in runner.calls)
+        assert status["ok"] is True
+
+    def test_early_table_absent_typed_skip_no_call(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["early_align"] == {
+            "action": "skipped",
+            "reason": "early_table_absent_or_unreadable",
+        }
+        assert not any("event_tables_early" in " ".join(c[0]) for c in runner.calls)
+
+    def test_corrupt_early_manifest_typed_skip(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, "not json at all")
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["early_align"] == {
+            "action": "skipped",
+            "reason": "early_table_absent_or_unreadable",
+        }
+
+    def test_early_window_start_missing_typed_skip(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {"formula_fingerprint": self.FP_EARLY})
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        early = status["early_align"]
+        assert early["action"] == "skipped"
+        assert early["reason"] == "early_window_start_missing"
+        assert not any("event_tables_early" in " ".join(c[0]) for c in runner.calls)
+
+    def test_current_fingerprint_unreadable_typed_skip(self, tmp_path):
+        # 既有 fixture 形态 (生产 manifest 无 formula_fingerprint 字段) —
+        # 漂移不可知 → typed skip 零调用, 既有 call-序列断言因此零回归。
+        _write_manifest(tmp_path, {"window": {"start": "20250102"}})
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(tmp_path)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["early_align"] == {
+            "action": "skipped",
+            "reason": "current_fingerprint_unreadable",
+            "early_fingerprint": self.FP_EARLY,
+        }
+        assert not any("event_tables_early" in " ".join(c[0]) for c in runner.calls)
+
+    def test_gate_rejection_fail_open_ok_unchanged(self, tmp_path):
+        # 等价门拒绝 (R241 修复后门仍会拒绝真实行为变化) → rebuild_failed
+        # typed 披露, ok 语义不变, reconcile/诊断照跑 (cross-era 如实红)。
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(
+            tmp_path,
+            rc_by_args={tuple(self.EARLY_BUILD_ARGS): 1},
+            err_by_args={tuple(self.EARLY_BUILD_ARGS):
+                         "equivalence gate: overlap_mismatch (behavior changed)"},
+            heal=False,
+        )
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        early = status["early_align"]
+        assert early["action"] == "rebuild_failed"
+        assert early["rc"] == 1
+        assert "overlap_mismatch" in early["error"]
+        assert early["prior_fingerprint"] == self.FP_EARLY
+        assert status["ok"] is True  # ok 语义 = fetch+生产 build, early 步 fail-open
+        assert status["reconcile"]["rc"] == 0
+        assert all(v["rc"] == 0 for v in status["diagnostics"].values())
+
+    def test_gate_rejection_never_forces_rebuild(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(
+            tmp_path,
+            rc_by_args={tuple(self.EARLY_BUILD_ARGS): 1},
+            heal=False,
+        )
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["early_align"]["action"] == "rebuild_failed"
+        for call in runner.calls:
+            assert "--rebuild-force" not in call[0]
+
+    def test_fingerprint_mismatch_after_rebuild_disclosed(self, tmp_path):
+        # 重建 rc=0 但指纹未收敛 (异常写盘形态) → 如实披露 mismatch, 不假称
+        # aligned; cross-era 诊断承接真实红面。
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(tmp_path, heal=False)
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        early = status["early_align"]
+        assert early["action"] == "fingerprint_mismatch_after_rebuild"
+        assert early["prior_fingerprint"] == self.FP_EARLY
+        assert early["fingerprint"] == self.FP_EARLY  # 未被改写
+        assert early["current_fingerprint"] == self.FP_PROD
+        assert status["ok"] is True
+
+    def test_early_align_runs_between_build_and_reconcile(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        self._write_early_manifest(tmp_path, {
+            "window": {"start": "20220104", "end": "20241231"},
+            "formula_fingerprint": self.FP_EARLY,
+        })
+        runner = _EarlyScenarioRunner(tmp_path)
+        run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        arg_sets = [c[0] for c in runner.calls]
+        assert arg_sets[0] == ["scripts/btst_court_fetch.py"]
+        assert arg_sets[1] == ["scripts/btst_court_build.py", "--start", "20250102"]
+        assert arg_sets[2] == self.EARLY_BUILD_ARGS  # 先自愈
+        assert arg_sets[3][0] == RECONCILE_SCRIPT_REL  # 后对账/诊断
+
+    def test_fetch_failure_runs_no_early_align(self, tmp_path):
+        _write_manifest(tmp_path, {
+            "window": {"start": "20250102"},
+            "formula_fingerprint": self.FP_PROD,
+        })
+        runner = _EarlyScenarioRunner(
+            tmp_path, rc_by_args={("scripts/btst_court_fetch.py",): 1}
+        )
+        status = run_court_nightly_refresh(repo_root=tmp_path, _runner=runner)
+        assert status["ok"] is False
+        assert "early_align" not in status
+        assert not any("event_tables_early" in " ".join(c[0]) for c in runner.calls)
+
+    def test_early_table_dir_single_source_with_consumer(self):
+        # drift-guard: 编排器写 early 表的目录必须与跨窗口消费方
+        # (winrate_payoff_decomposition) 读 early manifest/表的路径单源 —
+        # 目录漂移会让自愈重建写进消费方不再读的位置, 证据线静默断裂。
+        import screening.offensive.court_nightly_refresh as cnr
+
+        scripts_dir = Path(__file__).resolve().parents[2] / "scripts"
+        sys.path.insert(0, str(scripts_dir))
+        try:
+            import winrate_payoff_decomposition as wpd
+        finally:
+            sys.path.remove(str(scripts_dir))
+        assert Path(cnr.EARLY_TABLE_DIR_REL) == wpd.EARLY_MANIFEST_PATH.parent
+        assert Path(cnr.EARLY_TABLE_DIR_REL) == wpd.EARLY_COURT_TABLE_PATH.parent

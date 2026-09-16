@@ -59,6 +59,15 @@ SHADOW_PACK_SCRIPT_REL = "scripts/gap_shadow_pack.py"
 # (先记录后读数); 同无条件 fail-open 形态。
 SHADOW_RECORD_SCRIPT_REL = "scripts/gap_shadow_record.py"
 
+# early 表自愈对齐步 (R242 Op1): R88 早期窗口表是跨时代证据面 (3 cross-era
+# 诊断 + winrate 跨窗口对比 + anatomy/census/blindspot 共 7 消费方) 的早期
+# 侧事实源, 其公式指纹跟随 build 侧公式演化 (r219 式行为等价重构也改变文件
+# 字节 sha256)。漂移即证据线中断 (2026-09-16 夜刷三诊断 rc=1 实录, R241 靠
+# 人工重建收口) — 本步在 build 成功后检测漂移并经 R229 行为等价门 (R241
+# 修复) 自动重建自愈; 门拒绝如实披露, 绝不 --rebuild-force 绕过。
+EARLY_RAW_DIR_REL = "data/research/btst_court/raw_early"
+EARLY_TABLE_DIR_REL = "data/research/btst_court/event_tables_early"
+
 # 胜率/赔率证据链诊断报告 (R133 Op3): build 成功后逐个 fail-open 刷新 —
 # 这些报告此前只靠手动运行, 静默陈旧在最后手动日 (项 8『活文档随 court
 # 重建刷新』的实现面)。每脚本独立超时独立容错, 一个失败不阻断其余,
@@ -169,6 +178,80 @@ def _manifest_window_start(table_dir: Path) -> str | None:
     return start if isinstance(start, str) and start else None
 
 
+def _manifest_fingerprint(table_dir: Path) -> dict | None:
+    """manifest 的 formula_fingerprint (漂移检测真话); 不可得 → None。"""
+    try:
+        manifest = json.loads((table_dir / "manifest_v1.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    fingerprint = manifest.get("formula_fingerprint")
+    return fingerprint if isinstance(fingerprint, dict) else None
+
+
+def _early_align_step(
+    runner: FetchBuildRunner, root: Path, build_timeout_s: int
+) -> dict[str, object]:
+    """early 表指纹漂移检测 → 经等价门重建自愈 → typed 披露 (R242 Op1)。
+
+    只在漂移时发出恰一次 build 调用; ``--start`` 取 early manifest 的
+    window.start (表自身是窗口真话, 同生产 build 步纪律, 不二次硬编码);
+    绝不 ``--rebuild-force`` — 等价门拒绝是 fail-closed 证据
+    (rebuild_failed), 由 cross-era 诊断如实红承接, 人工归因。调用方保证
+    只在生产 build 成功后进入 (skip 夜漂移不可知, 次夜自愈)。
+    """
+    current = _manifest_fingerprint(root / COURT_TABLE_DIR_REL)
+    early = _manifest_fingerprint(root / EARLY_TABLE_DIR_REL)
+    if early is None:
+        return {"action": "skipped", "reason": "early_table_absent_or_unreadable"}
+    if current is None:
+        return {
+            "action": "skipped",
+            "reason": "current_fingerprint_unreadable",
+            "early_fingerprint": early,
+        }
+    if early == current:
+        return {"action": "in_sync"}
+    window_start = _manifest_window_start(root / EARLY_TABLE_DIR_REL)
+    if window_start is None:
+        return {
+            "action": "skipped",
+            "reason": "early_window_start_missing",
+            "early_fingerprint": early,
+            "current_fingerprint": current,
+        }
+    rc, err = _run_step(
+        runner,
+        [
+            "scripts/btst_court_build.py",
+            "--start",
+            window_start,
+            "--raw-dir",
+            EARLY_RAW_DIR_REL,
+            "--table-dir",
+            EARLY_TABLE_DIR_REL,
+        ],
+        root,
+        build_timeout_s,
+    )
+    rebuilt = _manifest_fingerprint(root / EARLY_TABLE_DIR_REL)
+    result: dict[str, object] = {
+        "action": "aligned",
+        "rc": rc,
+        "error": err,
+        "window_start": window_start,
+        "prior_fingerprint": early,
+        "fingerprint": rebuilt,
+        "current_fingerprint": current,
+    }
+    if rc != 0:
+        result["action"] = "rebuild_failed"
+    elif rebuilt != current:
+        result["action"] = "fingerprint_mismatch_after_rebuild"
+    return result
+
+
 def _tail(text: str, limit: int = 400) -> str:
     text = (text or "").strip()
     return text[-limit:] if len(text) > limit else text
@@ -237,6 +320,9 @@ def run_court_nightly_refresh(
          "fetch": {"rc": 0, "error": None} | {"rc": None, "error": "..."},
          "build": {"rc": 0, "window_start": "20250102", "error": None}
                   | {"skipped": "<reason>"},
+         "early_align": {"action": "in_sync" | "aligned" | "rebuild_failed"
+                         | "fingerprint_mismatch_after_rebuild" | "skipped", …},
+                                                   # 仅 build 成功后存在 (R242 Op1)
          "reconcile": {"rc": 0, "error": None},   # 仅 build 成功后存在 (R118)
          "diagnostics": {script: {"rc": 0, "error": None}, …},
                                                    # 仅 build 成功后存在 (R133 Op3)
@@ -283,6 +369,10 @@ def run_court_nightly_refresh(
     # 对齐行明示。诊断面 fail-open: 失败只进 status["reconcile"], ok 语义不变。
     build_status = status.get("build")
     if isinstance(build_status, dict) and build_status.get("rc") == 0:
+        # early 表自愈对齐 (R242 Op1): 先于 reconcile/诊断 — cross-era
+        # 证据面消费对齐后的 early 表; fail-open 不改 ok 语义。
+        status["early_align"] = _early_align_step(runner, root, build_timeout_s)
+
         reconcile_rc, reconcile_err = _run_step(
             runner,
             [RECONCILE_SCRIPT_REL, "--summary-json", ALIGNMENT_SUMMARY_REL],
