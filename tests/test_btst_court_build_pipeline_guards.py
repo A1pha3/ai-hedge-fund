@@ -367,12 +367,18 @@ def test_sw_industry_empty_table_tolerated(tmp_path: Path):
 def test_normalize_object_nulls_converts_none_only_in_object_columns():
     frame = pd.DataFrame({"a": ["x", None, "y"], "b": [1.0, 2.0, 3.0]}, dtype=object)
     frame["b"] = frame["b"].astype(float)
+    # 前置: 输入 object 列确含 None 身份 (防下断言空洞化)
+    assert any(v is None for v in frame["a"].tolist())
     out = _normalize_object_nulls(frame.copy())
     assert pd.isna(out["a"]).tolist() == [False, True, False]
+    # M14 教训 (R237 Op2 SURVIVOR): pd.isna(None) 恒真, 仅 isna 断言对「归一化
+    # 摘除」变异全绿 — None 必须被真正替换为 NaN, None 身份不得残留。
+    assert all(v is not None for v in out["a"].tolist())
     assert out["b"].tolist() == [1.0, 2.0, 3.0]
     assert out["b"].dtype == frame["b"].dtype
     all_none = _normalize_object_nulls(pd.DataFrame({"c": [None, None]}, dtype=object))
     assert pd.isna(all_none["c"]).tolist() == [True, True]
+    assert all(v is not None for v in all_none["c"].tolist())
 
 
 def test_manifest_equivalence_fields_structural_golden():
