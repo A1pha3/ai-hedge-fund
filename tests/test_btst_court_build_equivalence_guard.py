@@ -31,6 +31,7 @@ from btst_court_build import (  # noqa: E402
     EVENT_KEY_COLUMNS,
     _existing_table_path,
     _formula_change_rejection_message,
+    _load_event_table,
     equivalence_verdict,
     evaluate_formula_change_gate,
 )
@@ -292,6 +293,57 @@ def test_existing_table_path_prefers_parquet(tmp_path):
     parquet_path = tmp_path / "event_table_v1.parquet"
     parquet_path.touch()
     assert _existing_table_path(tmp_path) == parquet_path
+
+
+class TestLoadEventTableDispatch:
+    """_load_event_table parquet/csv 分派面钉 (R240 Op1; R237 frontier 候选④收窄).
+
+    本环境无 pyarrow — parquet 分支以 spy 钉 (sentinel 身份 + read_csv 拒绝),
+    csv/csv.gz 分支以真实 gzip 字节往返钉 (pandas 按 .gz 后缀透明解压)。
+    该分派是 R229 行为等价重建门的读侧 (equivalence_verdict 经它读先表):
+    若未来 pyarrow 入环境使 parquet 写/读支激活, 此钉保证分派语义不漂。
+    """
+
+    def test_parquet_suffix_routes_to_read_parquet_only(self, tmp_path, monkeypatch):
+        sentinel = pd.DataFrame({"a": [1]})
+        seen = []
+
+        def fake_read_parquet(path):
+            seen.append(Path(path))
+            return sentinel
+
+        def no_read_csv(*args, **kwargs):
+            raise AssertionError("read_csv must not be called for .parquet suffix")
+
+        monkeypatch.setattr(pd, "read_parquet", fake_read_parquet)
+        monkeypatch.setattr(pd, "read_csv", no_read_csv)
+        path = tmp_path / "event_table_v1.parquet"
+        path.write_bytes(b"")
+        assert _load_event_table(path) is sentinel
+        assert seen == [path]
+
+    def test_csv_gz_roundtrip_never_touches_parquet(self, tmp_path, monkeypatch):
+        frame = pd.DataFrame(
+            {
+                "ts_code": ["000001.SZ", "600000.SH"],
+                "signal_date": [20260105, 20260106],
+                "gross_ret_t10": [0.0123, -0.0456],
+            }
+        )
+        path = tmp_path / "event_table_v1.csv.gz"
+        frame.to_csv(path, index=False, compression="gzip")
+
+        def no_parquet(*args, **kwargs):
+            raise AssertionError("read_parquet must not be called for .csv.gz suffix")
+
+        monkeypatch.setattr(pd, "read_parquet", no_parquet)
+        assert _load_event_table(path).equals(frame)
+
+    def test_plain_csv_roundtrip(self, tmp_path):
+        frame = pd.DataFrame({"ts_code": ["000001.SZ"], "signal_date": [20260105]})
+        path = tmp_path / "event_table_v1.csv"
+        frame.to_csv(path, index=False)
+        assert _load_event_table(path).equals(frame)
 
 
 # ---------- Op2 对抗收口补钉 (R229 探针运动 SURVIVOR 定谳) ----------
