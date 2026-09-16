@@ -331,7 +331,10 @@ def _cross_check_vs_panel(table: pd.DataFrame) -> dict:
     matched = mismatched = absent = 0
     details: list[dict] = []
     for r in new_gen:
-        key = (str(r.get("ticker")), str(r.get("signal_date"))[:8].replace("-", ""))
+        # 归一化先剥连字符再截 8 位 (R239 Op1): [:8] 在前会把 ISO 形态
+        # "2026-08-25" 截成 "2026-08-" 归一为 6 位 key, 交叉验证对其失明;
+        # 紧凑 %Y%m%d (生产唯一形态) 两序恒等, 行为不变。
+        key = (str(r.get("ticker")), str(r.get("signal_date")).replace("-", "")[:8])
         m = table[(table["symbol"] == key[0]) & (table["signal_date"] == key[1])]
         if m.empty:
             absent += 1

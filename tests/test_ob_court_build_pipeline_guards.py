@@ -11,15 +11,17 @@ R51 纪律: drop30_index/ticker_frame/overwrite 门已有钉不重):
 - G3 _cross_check_vs_panel 公式代际交叉验证判定面: panel_missing / matched
   (<1e-6) / mismatched (含 replay/panel 值披露) / absent 计数 / 非 OB setup
   忽略 / trigger_strength None→0 / details 截断 [:12] / signal_date 归一化
-  精确语义 (含 [:8] 切片在前、replace 在后的现存怪点: ISO 带连字符形态
-  "2026-08-25" 归一为 "202608" — 生产 panel 存紧凑 %Y%m%d 形态故不可达,
-  本钉如实记录现行为, 修复属 src 变更须显式更新本钉, R236 M14 纪律);
+  精确语义 (R239 Op1 修复后: replace('-') 在前、[:8] 截断在后 — R238 钉
+  如实入册的 [:8] 切片在前怪点 (ISO 带连字符形态归一 6 位必然 absent,
+  对 ISO 形态失明) 已修; ISO 形态归一紧凑 8 位正确匹配, 紧凑形态
+  (生产唯一形态) 逐字节透传不变, R236 M14「修复须显式更新本钉」闭环);
 - G4 常量 golden + 生产镜像同步: 五常量硬编码 golden (R234 M11 教训: 写面
   统一到常量后随常量漂移全盲) + import 生产 oversold_bounce 同源逐一相等
   (「研究侧声明; 改生产须同步」契约的执行面) + ob_court_report 消费
   PRIMARY_HORIZON/REF_HORIZONS 单一来源 (is 同一对象)。
 
-纯 tests 零 src 改动 (宪法 #2)。
+R238 Op1 纯 tests 零 src 改动 (宪法 #2; R239 Op1 起本钉面覆盖 scripts/
+一行修复, 见尾部 provenance)。
 
 R238 Op2 对抗收口 (R234-R237 Op2 同构; 探针驱动器过程证据 /tmp 不入库):
 21 变异探针隔离 worktree 实跑定谳 (基线 33 先绿在先; 逐探针仅变异
@@ -33,6 +35,11 @@ PRIMARY_HORIZON 漂移/_DROP_THRESHOLD 漂移/指纹键收窄) + round2 4 盲区
 **21/21 TEETH, 零 SURVIVOR**, 每探针恰 ≥1 failed。已知等价限界 (如实):
 匹配容差 `< 1e-6` 的恰边界 `<=` 翻转因 IEEE754 下 1e-6 差值不可精确表示
 而结构上不可钉 (容差钉刻意取 5e-7/2e-6 侧翼值, 不做浮点脆弱边界钉)。
+
+R239 Op1 修复 (R238 frontier 候选④收窄; 测试先行 RED→GREEN): G3 归一化
+怪点钉显式更新为修复后语义并对修复前实现 RED (改写后 exact 1 failed),
+scripts/ob_court_build.py 一行顺序对调 (replace 在前 [:8] 在后) 转 GREEN;
+紧凑形态行为逐字节不变, 其余 32 钉/测零改动通过; src/ 生产代码零改动。
 """
 
 from __future__ import annotations
@@ -265,23 +272,38 @@ def test_cross_check_details_truncated_to_12(tmp_path: Path, monkeypatch):
 def test_cross_check_signal_date_normalization_exact_semantics(
     tmp_path: Path, monkeypatch
 ):
-    """归一化 = str[:8] 切片在前、replace('-') 在后 (现行为, 怪点如实入册).
+    """归一化 = replace('-') 在前、str[:8] 截断在后 (R239 Op1 修复后语义).
 
-    ISO 带连字符形态 "2026-08-25" → [:8]="2026-08-" → 归一为 "202608"
-    (6 位, 不匹配表内 "20260825" → absent)。生产 panel (setup_output_log)
-    存紧凑 %Y%m%d 形态故该分支生产不可达; 本钉记录现行为, 修复须显式更新。
+    R238 钉记录的怪点 ([:8] 切片在前 → ISO "2026-08-25" 归一 6 位
+    "202608" 必然 absent, 交叉验证对 ISO 形态失明) 已由 R239 Op1 修复,
+    本钉按 R236 M14「修复须显式更新本钉」纪律显式更新: ISO 带连字符形态
+    归一为紧凑 8 位与表内 matched; 紧凑形态透传不变; absent 的 ISO 记录
+    details 披露归一化后的紧凑 key。
     """
     monkeypatch.chdir(tmp_path)
     _write_panel(
         tmp_path,
         [
+            # ISO 带连字符形态 → 归一 "20260825" 与表内 matched
             {"setup": "oversold_bounce", "ticker": "600000",
              "signal_date": "2026-08-25", "trigger_strength": 0.61},
+            # 紧凑形态 (生产唯一形态) → 逐字节透传 matched
+            {"setup": "oversold_bounce", "ticker": "000001",
+             "signal_date": "20260826", "trigger_strength": 0.44},
+            # ISO 形态但表内无此键 → absent, details 披露归一化紧凑 key
+            {"setup": "oversold_bounce", "ticker": "300999",
+             "signal_date": "2026-08-28", "trigger_strength": 0.51},
         ],
     )
-    x = _cross_check_vs_panel(_table([("600000", "20260825", 0.61)]))
-    assert x["absent"] == 1  # 归一化 key "202608" ≠ "20260825"
-    assert x["details"][0]["date"] == "202608"  # details 披露的是归一化 key
+    x = _cross_check_vs_panel(
+        _table([("600000", "20260825", 0.61), ("000001", "20260826", 0.44)])
+    )
+    assert x["new_gen_records"] == 3
+    assert x["matched"] == 2  # ISO 归一 matched + 紧凑透传 matched
+    assert x["absent"] == 1
+    assert x["details"][0] == {
+        "ticker": "300999", "date": "20260828", "status": "not_in_replay"
+    }  # details 披露归一化后的紧凑 key
 
 
 # ---------- G4: 常量 golden + 生产镜像同步 + 消费单一来源 ----------
