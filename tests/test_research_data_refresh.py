@@ -481,3 +481,13 @@ def test_run_fetch_frontier_marker_still_empty_rewrites_and_discloses(tmp_path: 
     assert calls == ["20260102"]
     assert summary["empty_days"] == ["20260102"]
     assert (cache / "20260102.csv").read_bytes() == LHB_MARKER_BYTES
+
+
+def test_lhb_marker_bytes_golden_is_pinned_constant_format() -> None:
+    # marker 字节硬编码 golden (R234 Op2 探针 M11 判死依据): 单一来源常量
+    # 自身漂移、或未来写面统一到常量后与常量一起漂移时, 本钉是唯一不随
+    # 常量走的独立锚 — 生产旧 marker (恰等本字节) 永远可被识别
+    assert LHB_MARKER_BYTES == (
+        b"trade_date,ts_code,exalter,buy,buy_rate,"
+        b"sell,sell_rate,net_buy,side,reason\n"
+    )
