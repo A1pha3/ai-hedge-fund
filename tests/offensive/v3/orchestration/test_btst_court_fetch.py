@@ -11,6 +11,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from pathlib import Path
+
 from scripts import btst_court_fetch as fetch_mod
 
 
@@ -286,6 +288,38 @@ class TestAtomicCsvWrite:
             fetch_mod._write_atomic_csv(target, broken)
 
         assert not target.exists()  # 半截 csv 绝不顶替目标
+
+    def test_atomic_write_goes_through_tmp_then_replace(self, tmp_path, monkeypatch):
+        """原子机制本体: 先写 .tmp 再 replace 到目标 — 直写退化 (R235 Op2 M4
+        实锤盲区: 旧 G2 钉只断言无 tmp 残留/失败零目标, 直写实现全部通过)
+        当场红。"""
+        target = tmp_path / "daily_20260101.csv"
+        written: list[Path] = []
+        replaces: list[tuple[Path, Path]] = []
+
+        real_to_csv = pd.DataFrame.to_csv
+
+        def _spy_to_csv(self, path_or_buf=None, *args, **kwargs):
+            written.append(Path(path_or_buf))
+            return real_to_csv(self, path_or_buf, *args, **kwargs)
+
+        real_replace = Path.replace
+
+        def _spy_replace(self, target_path):
+            replaces.append((self, Path(target_path)))
+            return real_replace(self, target_path)
+
+        monkeypatch.setattr(pd.DataFrame, "to_csv", _spy_to_csv)
+        monkeypatch.setattr(Path, "replace", _spy_replace)
+
+        fetch_mod._write_atomic_csv(target, _good_frame())
+
+        assert target.exists()
+        assert [p.suffix for p in written] == [".tmp"]  # 先写 tmp, 不直写目标
+        assert len(replaces) == 1  # 且经恰好一次 replace 落到目标
+        src, dst = replaces[0]
+        assert src.suffix == ".tmp"
+        assert dst == target
 
 
 class TestPersistentNoneDays:
