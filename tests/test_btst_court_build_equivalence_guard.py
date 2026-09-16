@@ -302,6 +302,10 @@ class TestLoadEventTableDispatch:
     csv/csv.gz 分支以真实 gzip 字节往返钉 (pandas 按 .gz 后缀透明解压)。
     该分派是 R229 行为等价重建门的读侧 (equivalence_verdict 经它读先表):
     若未来 pyarrow 入环境使 parquet 写/读支激活, 此钉保证分派语义不漂。
+    R240 Op2 对抗收口: M10-M13 四探针隔离 worktree 实跑全 TEETH (M12 csv
+    支路错路由 read_parquet 由既有 R229 等价守卫先捕获 — 分派错路由会响亮
+    打破重建门读侧, 新钉与旧门互为纵深); 已知限界如实入册: spy 钉分派路由
+    不钉调用 kwargs; provenance 注记, 测试逻辑零改动。
     """
 
     def test_parquet_suffix_routes_to_read_parquet_only(self, tmp_path, monkeypatch):

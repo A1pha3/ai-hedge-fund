@@ -5,6 +5,10 @@
 
 R240 Op1: TestMainWiring 补 main() 接线面 (start/end/raw_dir/floor/披露行),
 fixture 捕获扩展向后兼容 (R95 家族不受影响)。
+R240 Op2 对抗收口: 13 探针隔离 worktree 实跑全 TEETH 零 SURVIVOR (M1-M9
+接线面 9 探针各恰正中 TestMainWiring 预期钉族; M9 str(RAW_DIR) 强制 str 化
+由身份 is 检查捕获; time.strftime 机制哨兵对 datetime.now() 重实现类行为
+变化敏感 = 有意冻结, 改实现须显式更新本钉); provenance 注记, 测试逻辑零改动。
 """
 
 from __future__ import annotations
