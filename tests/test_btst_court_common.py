@@ -90,14 +90,20 @@ def test_load_sessions_dict_payload_fails_closed(calendar_path):
         common.load_sessions("20250101", "20251231")
 
 
-def test_load_sessions_filters_none_tolerates_digit_int_members(calendar_path):
-    # None 成员被 isdigit 过滤; 整数数字成员按 str 归一化容忍 (现行为)
-    payload = [None, 20250401, 20250402] + [f"2025-03-{d:02d}" for d in range(1, 29)]
+def test_load_sessions_filters_non_digit_members_and_truncates_long_digits(calendar_path):
+    # None 与域内非数字成员被 isdigit 过滤 (R236 Op2 M4 补钉: "202501xx"
+    # 词法上落在窗口内, 摘除过滤即混入); 整数数字成员按 str 归一化容忍;
+    # 超 8 位数字成员被 [:8] 截断 (R236 Op2 M12 补钉: 截断放宽 [:9] 即以
+    # 9 位原串入窗)
+    payload = [None, "202501xx", 20250401, 20250402, 202501011] + [
+        f"2025-03-{d:02d}" for d in range(1, 29)
+    ]
     calendar_path(payload)
     out = common.load_sessions("20250101", "20250430")
-    assert len(out) == 30
+    assert len(out) == 31
     assert "20250401" in out and "20250402" in out  # int 成员归一化入窗
-    assert "None" not in out
+    assert "20250101" in out  # 9 位成员截断为 8 位归一化
+    assert "None" not in out and "202501xx" not in out  # 非数字成员过滤
 
 
 # ---- G2: load_regime_history — 归一化 + fail-loud 不对称 ----
