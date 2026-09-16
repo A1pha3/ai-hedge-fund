@@ -20,6 +20,19 @@ R51 纪律: drop30_index/ticker_frame/overwrite 门已有钉不重):
   PRIMARY_HORIZON/REF_HORIZONS 单一来源 (is 同一对象)。
 
 纯 tests 零 src 改动 (宪法 #2)。
+
+R238 Op2 对抗收口 (R234-R237 Op2 同构; 探针驱动器过程证据 /tmp 不入库):
+21 变异探针隔离 worktree 实跑定谳 (基线 33 先绿在先; 逐探针仅变异
+scripts/ob_court_build.py 单文件 + 精确串替换恰一次 + 定向 pytest 退出码
+判定 + sha256 逐字节还原断言 + 树状态断言 + PYTHONDONTWRITEBYTECODE=1 +
+跑前清 __pycache__) — round1 17 探针 (M1-M17: unknown 降级摘除/sha1 弱化/
+dtype 摘除/dropna 扩列/dropna 收窄/排序摘除/SystemExit 指路弱化/SystemExit
+摘除/容差放宽/setup 过滤摘除/None→0 摘除/截断摘除/[:8] 摘除/replace 摘除/
+PRIMARY_HORIZON 漂移/_DROP_THRESHOLD 漂移/指纹键收窄) + round2 4 盲区狩猎
+(M18-M22: _PRICE_COLS 收窄/glob 收窄/REF_HORIZONS 漂移/指纹键序翻转) —
+**21/21 TEETH, 零 SURVIVOR**, 每探针恰 ≥1 failed。已知等价限界 (如实):
+匹配容差 `< 1e-6` 的恰边界 `<=` 翻转因 IEEE754 下 1e-6 差值不可精确表示
+而结构上不可钉 (容差钉刻意取 5e-7/2e-6 侧翼值, 不做浮点脆弱边界钉)。
 """
 
 from __future__ import annotations
