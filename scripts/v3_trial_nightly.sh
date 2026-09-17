@@ -1,10 +1,11 @@
 #!/bin/bash
-# v3 官方 Trial 夜间运维链 (2026-08-28, R54 Op2 建立; R55 补全 runbook 五步序列)
+# v3 官方 Trial 夜间运维链 (2026-08-28, R54 Op2 建立; R55 补全 runbook 五步序列;
+# R247 增第 6 阶段 settle-watch 结算滑单守卫)
 #
 # runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化,
 # 由 daily_daemon.sh 的 23:05 触发点串行调用 (也可手动单跑):
 #
-# 五阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
+# 六阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
 #   1. fetch    — bar 源幂等续传 (scripts/btst_court_fetch.py, runbook 2b 前置)
 #   2. seed     — 首夜 bootstrap: regime 证据播种 (v3_trial_bootstrap.py
 #                 seed-evidence), 与 decide 共用双门; 缺席则 decide execute 在
@@ -34,6 +35,13 @@
 #                 主文件: crash 残留 WAL 的 pair 本夜不可见 →
 #                 skipped_no_pairs, 次夜追平 (失败方向=欠推进)。
 #   5. finalize — 错过会话 NO_RUN 补记 (v3_trial_session.py finalize-missed --execute)
+#   6. settle-watch — 结算滑单守卫 (R247, 只读零写): 冷读 v3_trial_evidence.py
+#                 --json closure 段 (R245 单一实现), 任一臂 OPEN lot
+#                 exit_overdue=true (target <= latest bar, 同日边界即逾期)
+#                 → rc=4 settlement_slipped 计入 FAILS 响亮。结算顺延场景
+#                 (一字板/停牌 UNKNOWN, 宪法 #9 义务顺延) advance 照样
+#                 rc=0 ok — 本阶段把滑单当晚变响亮, 未到期 pending /
+#                 已结算 settled 绿记录留痕 (每夜结算事实轨迹)。
 #
 # 每阶段一条 JSONL 记录进 logs/cron/v3_nightly_history.jsonl
 # (date/stage/rc/detail); seed/decide/advance/finalize 的 rc=2 typed 拒绝如实
@@ -50,6 +58,11 @@ PY="${V3N_PY:-$REPO/.venv/bin/python}"
 # pair 枚举器解释器独立注入面: 生产 = $PY (preflight 已保证可用; 枚举纯 stdlib);
 # hermetic 测试指向真实 python3 (控制 stub 对 -c 形态只回探活结果, 不真执行)
 ENUM_PY="${V3N_ENUM_PY:-$PY}"
+# settle-watch consumer 解释器独立注入面 (R247): 生产 = $PY (consumer 纯 stdlib,
+# 其子进程调用的证据 CLI 需要 src 导入面故同 $PY); hermetic 测试指向真实
+# python3 (ENUM_PY 同款理由), 证据 CLI 另经 V3N_EVIDENCE_CLI 注入 canned stub。
+SETTLE_PY="${V3N_SETTLE_PY:-$PY}"
+EVIDENCE_CLI="${V3N_EVIDENCE_CLI:-scripts/v3_trial_evidence.py}"
 TRIAL_CLI="${V3N_TRIAL_CLI:-scripts/v3_trial_session.py}"
 BOOTSTRAP_CLI="${V3N_BOOTSTRAP_CLI:-scripts/v3_trial_bootstrap.py}"
 FETCH="${V3N_FETCH:-scripts/btst_court_fetch.py}"
@@ -192,6 +205,89 @@ PYEOF
 )
 
 cd "$REPO" || { echo "cd fail" >&2; exit 80; }
+
+# settle-watch consumer (R247; 纯 stdlib, 零写入): 子进程调 V3N_EVIDENCE_CLI
+# --json 冷读 closure 段, 输出恰一行 SETTLED/PENDING/SLIPPED; exit 0/0/4;
+# 证据 CLI 失败/JSON 畸形/closure 缺席/open_lots 形态漂移 → exit 3 fail-closed。
+# 滑单谓词零复制: exit_overdue 由 v3_trial_evidence closure 段单一实现计算
+# (R245: target <= latest bar, 同日边界即逾期 — M6b)。
+SETTLE_WATCH_PY=$(cat <<'PYEOF'
+import json
+import subprocess
+import sys
+
+
+def _fail(reason):
+    print(reason, file=sys.stderr)
+    raise SystemExit(3)
+
+
+def main():
+    evidence_cli, trial_root, trial_id, calendar = sys.argv[1:5]
+    proc = subprocess.run(
+        [sys.executable, evidence_cli,
+         "--trial-root", trial_root,
+         "--trial-id", trial_id,
+         "--calendar", calendar,
+         "--json"],
+        capture_output=True, text=True, timeout=600,
+    )
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        detail = tail[-1][:120] if tail else "rc=%d" % proc.returncode
+        _fail("settle_watch_evidence_cli_failed:" + detail)
+    try:
+        doc = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        _fail("settle_watch_json_malformed")
+    if not isinstance(doc, dict) or not isinstance(doc.get("closure"), dict):
+        _fail("settle_watch_closure_missing")
+    closure = doc["closure"]
+    arms = closure.get("arms")
+    if not isinstance(arms, dict) or not arms:
+        _fail("settle_watch_closure_arms_missing")
+    status = closure.get("status")
+    tags = []
+    overdue = []
+    open_total = 0
+    targets = []
+    for arm_name, arm in sorted(arms.items()):
+        if not isinstance(arm, dict):
+            _fail("settle_watch_arm_shape:" + arm_name)
+        arm_lots = arm.get("open_lots")
+        if arm_lots is None:
+            _fail("settle_watch_open_lots_missing:" + arm_name)
+        if not isinstance(arm_lots, list):
+            _fail("settle_watch_open_lots_shape:" + arm_name)
+        for lot in arm_lots:
+            if not isinstance(lot, dict):
+                _fail("settle_watch_lot_shape:" + arm_name)
+            security = lot.get("security_id")
+            target = lot.get("target_exit_session")
+            if not isinstance(security, str) or not isinstance(target, str):
+                _fail("settle_watch_lot_fields:" + arm_name)
+            open_total += 1
+            targets.append(target)
+            tag = security + "@" + target
+            if tag not in tags:
+                tags.append(tag)
+            if lot.get("exit_overdue") is True:
+                overdue.append(tag)
+    if overdue:
+        print("SLIPPED lots=" + "+".join(tags) + " closure=" + str(status))
+        return 4
+    if open_total == 0:
+        print("SETTLED open=0 closure=" + str(status))
+        return 0
+    print("PENDING open=%d target=%s closure=%s"
+          % (open_total, min(targets), str(status)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PYEOF
+)
 
 record() {  # <stage> <rc> <detail>
     mkdir -p "$(dirname "$HISTORY")" 2>/dev/null
@@ -438,6 +534,40 @@ else
     record "finalize" "$rc" "${CODE:-finalize_failed}"
     FAILS=$((FAILS + 1))
 fi
+
+# ---- 阶段 6: settle-watch 结算滑单守卫 (R247; 只读零写, runbook 日度步 7) ----
+# consumer 恰一行契约: rc=0 须恰一行 SETTLED/PENDING (否则形态漂移 fail-closed);
+# rc=4 → settlement_slipped 计入 FAILS (响亮, R57 trading_day_no_manifest 同款);
+# 其余 rc → settle_watch_failed fail-closed (证据 CLI 失败/JSON 畸形/closure 缺席)。
+echo "[$(date '+%F %T')] [v3-nightly] === 阶段 settle-watch: 结算滑单守卫 ==="
+OUT=$("$SETTLE_PY" -c "$SETTLE_WATCH_PY" \
+    "$EVIDENCE_CLI" "$TRIAL_ROOT" "$TRIAL_ID" "$CALENDAR" 2>&1)
+rc=$?
+printf '%s\n' "$OUT"
+SETTLE_LINE_COUNT="$(printf '%s\n' "$OUT" | grep -cE '^(SETTLED|PENDING|SLIPPED)')"
+case "$rc" in
+    0)
+        DETAIL="$(printf '%s\n' "$OUT" | grep -E '^(SETTLED|PENDING)' | head -1)"
+        if [ "$SETTLE_LINE_COUNT" -ne 1 ] || [ -z "$DETAIL" ]; then
+            echo "[$(date '+%F %T')] [v3-nightly] settle-watch 输出形态漂移 (非恰一行 SETTLE*, fail-closed)"
+            record "settle-watch" 3 "settle_watch_failed"
+            FAILS=$((FAILS + 1))
+        else
+            record "settle-watch" 0 "$DETAIL"
+        fi
+        ;;
+    4)
+        DETAIL="$(printf '%s\n' "$OUT" | grep '^SLIPPED' | head -1)"
+        echo "[$(date '+%F %T')] [v3-nightly] 结算滑单: OPEN lot 逾期未结算 (${DETAIL#SLIPPED }) — 请立即人工介入 (顺延为合法语义, 静默不是)"
+        record "settle-watch" 4 "settlement_slipped:${DETAIL#SLIPPED }"
+        FAILS=$((FAILS + 1))
+        ;;
+    *)
+        echo "[$(date '+%F %T')] [v3-nightly] settle-watch 失败 rc=$rc (fail-closed)"
+        record "settle-watch" 3 "settle_watch_failed"
+        FAILS=$((FAILS + 1))
+        ;;
+esac
 
 echo "[$(date '+%F %T')] [v3-nightly] === 夜间链结束 (失败阶段数: $FAILS) ==="
 exit "$FAILS"

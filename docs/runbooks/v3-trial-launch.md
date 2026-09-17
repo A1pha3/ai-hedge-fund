@@ -228,3 +228,10 @@ uv run python scripts/v3_trial_session.py finalize-missed \
      合成平价链，只写排练目录），报告 settlements 双臂对称读数；rc=2 typed
      拒绝 / rc=3 预演失败（副本保留供诊断）/ rc=0 结算链就绪。结算日晚间
      照常走步骤 4（夜链 advance），真实结算以此为准——预演不构成权限。
+  7. （自动化，无人工步骤）夜链第 6 阶段 `settle-watch` 结算滑单守卫（R247）：
+     finalize 后冷读 `v3_trial_evidence.py --json` closure 段，任一臂 OPEN lot
+     `exit_overdue=true`（`target_exit_session <= 最新 bar`，同日边界即逾期）
+     → 历史记录 rc=4 `settlement_slipped` 计入链失败数——结算顺延（一字板/
+     停牌 UNKNOWN，义务合法顺延）自此当晚响亮而非静默；未到期 `PENDING` /
+     已结算 `SETTLED` 绿记录每夜留痕（结算事实轨迹）。零 OPEN 后记录恒绿，
+     无噪音。历史见 `logs/cron/v3_nightly_history.jsonl`（stage=settle-watch）。

@@ -1,9 +1,10 @@
-"""v3 官方 Trial 夜间运维链组合契约 (R54 Op2 建立, R55 补全 runbook 五步序列)。
+"""v3 官方 Trial 夜间运维链组合契约 (R54 Op2 建立, R55 补全 runbook 五步序列;
+R247 增第 6 阶段 settle-watch 结算滑单守卫)。
 
 runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化:
   fetch (bar 源刷新) → seed (首会话 regime 证据, 与 decide 同门) →
   decide (今日会话, 窗口 23:00 北京后) → advance (pair 执行窗口推进) →
-  finalize-missed (NO_RUN 补记)。
+  finalize-missed (NO_RUN 补记) → settle-watch (结算滑单守卫, R247)。
 
 R55 补全的两处断层:
 - seed 缺失 → decide execute 在官方栈构造处以 evidence_not_seeded/
@@ -11,6 +12,17 @@ R55 补全的两处断层:
   genesis-seed 空占位) — 首个前向证据日会静默丢失。
 - advance 缺失 → decide 产出 pair 后 T+1 结算/marks/守恒推进无驱动,
   Trial 静默停滞。
+
+R247 补全的断层: 结算顺延 (一字板/停牌 UNKNOWN, 宪法 #9 义务顺延) 场景
+advance 照样 rc=0 ok — 五阶段零报警, 首个真实退出结算 (2026-09-22 双臂
+600162.SH ×300) 若顺延将静默至人工查看证据。settle-watch 在 finalize 后
+经 V3N_SETTLE_PY (生产 = $PY, hermetic 测试 = 真实解释器, ENUM_PY 同款)
+运行内嵌 consumer, 冷读 V3N_EVIDENCE_CLI --json (默认 v3_trial_evidence.py,
+只读无 --execute) 的 closure 段: 任一臂 open_lots[].exit_overdue=true
+(R245 单一谓词, target <= latest bar 同日边界即逾期) → rc=4
+settlement_slipped 计入 FAILS 响亮; 零 OPEN → SETTLED / OPEN 未到期 →
+PENDING 绿记录留痕; evidence CLI 失败/JSON 畸形/closure 缺席/输出形态
+漂移 → rc=3 fail-closed。滑单谓词零复制, consumer 只消费 JSON。
 
 组合不变式 (hermetic stub 注入, 零网络、零生产 trial root 触碰):
 - 每阶段独立记录 JSONL (v3_nightly_history.jsonl: date/stage/rc/detail);
@@ -51,7 +63,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NIGHTLY = REPO_ROOT / "scripts" / "v3_trial_nightly.sh"
 TIMEOUT_S = 30
 
-STAGES = ("fetch", "seed", "decide", "advance", "finalize")
+STAGES = ("fetch", "seed", "decide", "advance", "finalize", "settle-watch")
 TRIAL_ROOT_REL = "data/v3_trial_root"
 
 
@@ -98,6 +110,54 @@ def _control_stub_py(fake_repo: Path) -> str:
     )
 
 
+def _evidence_stub_py(fake_repo: Path) -> str:
+    """stub 证据 CLI (settle-watch 的 V3N_EVIDENCE_CLI): 消费 V3N_SETTLE_MODE。
+
+    consumer 以 [sys.executable, cli, ...] 调用 → 桩必须是 python 脚本 (生产
+    形态 scripts/v3_trial_evidence.py 同为 python 直跑)。
+    - settled (默认)  → 双臂 open_lots=[] → consumer 应打 SETTLED 绿记录
+    - pending         → 双臂 OPEN lot exit_overdue=false (target 2026-09-22)
+    - slipped         → 双臂 OPEN lot exit_overdue=true → consumer exit 4
+    - clifail         → rc=2 typed JSON (evidence CLI 自身失败)
+    - garbage         → 非 JSON stdout
+    - noclosure       → 合法 JSON 但无 closure 段
+    每次调用把 argv 记入 evidence_invocations.jsonl (只读 --execute 缺席钉)。
+    """
+    log = fake_repo / "evidence_invocations.jsonl"
+    settled = (
+        '{"closure": {"status": "in_progress", "arms": '
+        '{"champion": {"open_lots": []}, "challenger": {"open_lots": []}}}}'
+    )
+    body = f'''#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open({str(log)!r}, "a") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\\n")
+mode = os.environ.get("V3N_SETTLE_MODE", "settled")
+if mode == "clifail":
+    print(json.dumps({{"ok": False, "code": "stub_failure"}}))
+    sys.exit(2)
+if mode == "garbage":
+    print("not-json-at-all")
+    sys.exit(0)
+if mode == "noclosure":
+    print(json.dumps({{"status": "ok"}}))
+    sys.exit(0)
+if mode in ("pending", "slipped"):
+    lot = {{"security_id": "600162.SH", "target_exit_session": "2026-09-22",
+            "exit_overdue": mode == "slipped"}}
+    doc = {{"closure": {{"status": "in_progress", "arms": {{
+        "champion": {{"open_lots": [lot]}},
+        "challenger": {{"open_lots": [dict(lot)]}}}}}}}}
+    print(json.dumps(doc))
+    sys.exit(0)
+print({settled!r})
+'''
+    return _write_stub(fake_repo / "evidence_cli_stub", body)
+
+
 def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
                  manifest: bool = True, timeout: int = TIMEOUT_S,
                  extra_env: dict | None = None) -> subprocess.CompletedProcess:
@@ -108,8 +168,11 @@ def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
         {
             "V3N_REPO": str(fake_repo),
             "V3N_PY": _control_stub_py(fake_repo),
-            # pair 枚举器走真实解释器 (纯 stdlib 冷读; 控制 stub 对 -c 只回探活)
+            # pair 枚举器/settle-watch consumer 走真实解释器 (纯 stdlib 冷读;
+            # 控制 stub 对 -c 只回探活)
             "V3N_ENUM_PY": sys.executable,
+            "V3N_SETTLE_PY": sys.executable,
+            "V3N_EVIDENCE_CLI": _evidence_stub_py(fake_repo),
             "V3N_TRIAL_CLI": str(fake_repo / "trial_cli_dummy"),
             "V3N_BOOTSTRAP_CLI": str(fake_repo / "bootstrap_cli_dummy"),
             "V3N_REPORTS_DIR": str(fake_repo / "data" / "reports"),
@@ -132,7 +195,7 @@ def _history(fake_repo: Path) -> list[dict]:
     path = fake_repo / "logs" / "cron" / "v3_nightly_history.jsonl"
     if not path.exists():
         return []
-    return [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
 def _invocations(fake_repo: Path) -> list[str]:
@@ -250,7 +313,7 @@ def test_all_stages_recorded_in_order_when_gate_open_and_manifest_present(fake_r
 
 def test_seed_invocation_carries_session_manifest_and_execute(fake_repo: Path) -> None:
     _run_nightly(fake_repo, "--selftest-once")
-    seed_line = next(l for l in _invocations(fake_repo) if " seed-evidence " in f" {l} ")
+    seed_line = next(line for line in _invocations(fake_repo) if " seed-evidence " in f" {line} ")
     assert "--execute" in seed_line
     assert "--signal-session" in seed_line
     assert "2026-01-01" in seed_line
@@ -278,7 +341,8 @@ def test_seed_skipped_once_trial_underway(fake_repo: Path) -> None:
     seed = next(r for r in records if r["stage"] == "seed")
     assert seed["rc"] == 0
     assert seed["detail"] == "skipped_trials_underway"
-    assert not [l for l in _invocations(fake_repo) if " seed-evidence " in f" {l} "]
+    assert not [line for line in _invocations(fake_repo)
+                if " seed-evidence " in f" {line} "]
     # decide 照常 (regime 链归 decide 所有)
     assert " decide " in f" {_invocations(fake_repo)[1]} "
 
@@ -344,7 +408,8 @@ def test_trading_day_without_manifest_fails_loud(fake_repo: Path) -> None:
     assert seed["rc"] == 0
     assert seed["detail"] == "skipped_no_manifest"
     # manifest 是 decide CLI 硬输入: 缺失时绝不调用
-    assert not [l for l in _invocations(fake_repo) if " decide " in f" {l} "]
+    assert not [line for line in _invocations(fake_repo)
+                if " decide " in f" {line} "]
 
 
 def test_non_trading_day_without_manifest_stays_silent(fake_repo: Path) -> None:
@@ -413,7 +478,8 @@ def test_advance_invokes_pair_session_with_through_clamped_to_latest_bar(fake_re
     proc = _run_nightly(fake_repo, "--selftest-once",
                         extra_env={"V3N_BAR_SOURCE": bar_source})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    advance_line = next(l for l in _invocations(fake_repo) if " advance " in f" {l} ")
+    advance_line = next(line for line in _invocations(fake_repo)
+                        if " advance " in f" {line} ")
     assert "--execute" in advance_line
     assert "--signal-session" in advance_line and "2026-01-01" in advance_line
     # bar 只到 01-02, 未达 T+10 (01-15): through 收敛到最新 bar 会话
@@ -435,7 +501,8 @@ def test_advance_through_clamped_to_assessment_when_bars_beyond_window(fake_repo
     proc = _run_nightly(fake_repo, "--selftest-once",
                         extra_env={"V3N_BAR_SOURCE": bar_source})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    advance_line = next(l for l in _invocations(fake_repo) if " advance " in f" {l} ")
+    advance_line = next(line for line in _invocations(fake_repo)
+                        if " advance " in f" {line} ")
     # bar 已越过 T+10: through 冻结在评估会话, 绝不越窗 (advance_window_not_in_schedule 防线)
     assert "2026-01-15" in advance_line
     assert "2026-01-20" not in advance_line
@@ -455,7 +522,7 @@ def test_advance_skipped_when_no_bars_beyond_signal_session(fake_repo: Path) -> 
     advance = next(r for r in records if r["stage"] == "advance")
     assert advance["rc"] == 0
     assert advance["detail"] == "skipped_no_new_bars:2026-01-01"
-    assert not [l for l in _invocations(fake_repo) if " advance " in f" {l} "]
+    assert not [line for line in _invocations(fake_repo) if " advance " in f" {line} "]
 
 
 def test_advance_typed_refusal_recorded_with_code_and_session(fake_repo: Path) -> None:
@@ -492,7 +559,7 @@ def test_advance_enumeration_failure_is_fail_closed(fake_repo: Path) -> None:
     advance = next(r for r in records if r["stage"] == "advance")
     assert advance["rc"] != 0
     assert advance["detail"] == "pair_enumeration_failed"
-    assert not [l for l in _invocations(fake_repo) if " advance " in f" {l} "]
+    assert not [line for line in _invocations(fake_repo) if " advance " in f" {line} "]
     assert next(r for r in records if r["stage"] == "finalize")["rc"] == 0
 
 
@@ -523,7 +590,8 @@ def test_advance_deepest_advanceable_window_with_entry_cluster(fake_repo: Path) 
     proc = _run_nightly(fake_repo, "--selftest-once",
                         extra_env={"V3N_BAR_SOURCE": bar_source})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    advance_lines = [l for l in _invocations(fake_repo) if " advance " in f" {l} "]
+    advance_lines = [line for line in _invocations(fake_repo)
+                     if " advance " in f" {line} "]
     # per-pair 形态 (修复前) 会对全部 10 个 pair 各发一次调用 — 单窗契约恰好一次
     assert len(advance_lines) == 1, advance_lines
     line = f" {advance_lines[0]} "
@@ -592,7 +660,8 @@ def test_advance_continuation_window_selected_when_frontier_beyond_star_horizon(
     proc = _run_nightly(fake_repo, "--selftest-once",
                         extra_env={"V3N_BAR_SOURCE": bar_source})
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    advance_lines = [l for l in _invocations(fake_repo) if " advance " in f" {l} "]
+    advance_lines = [line for line in _invocations(fake_repo)
+                     if " advance " in f" {line} "]
     assert len(advance_lines) == 1, advance_lines
     line = f" {advance_lines[0]} "
     assert "--signal-session 2026-01-14" in line
@@ -654,8 +723,8 @@ def _run_enum(fake_repo: Path, enum_body: str, *, pairs: list[str],
         conn.commit()
         conn.close()
     argv = [sys.executable, "-c", enum_body,
-         str(root / "decisions.sqlite3"), str(root / "spine.sqlite3"),
-         "research.btst.regime"]
+            str(root / "decisions.sqlite3"), str(root / "spine.sqlite3"),
+            "research.btst.regime"]
     if latest_bar:
         argv.append(latest_bar)
     return subprocess.run(
@@ -831,7 +900,176 @@ def test_advance_multi_advance_row_drift_is_fail_closed(fake_repo: Path) -> None
                    and r["detail"] != "skipped_no_bars")
     assert advance["rc"] == 3
     assert advance["detail"] == "pair_enumeration_failed"
-    assert not [l for l in _invocations(fake_repo) if " advance " in f" {l} "]
+    assert not [line for line in _invocations(fake_repo) if " advance " in f" {line} "]
+
+
+def test_settle_watch_settled_records_green_by_default(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 0
+    assert records[-1]["detail"] == "SETTLED open=0 closure=in_progress"
+
+
+def test_settle_watch_pending_records_green_when_target_in_future(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "pending"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 0
+    assert records[-1]["detail"] == ("PENDING open=2 target=2026-09-22 "
+                                     "closure=in_progress")
+
+
+def test_settle_watch_slipped_fails_loud_and_counts_failure(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "slipped"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 4
+    assert records[-1]["detail"] == ("settlement_slipped:lots=600162.SH@2026-09-22 "
+                                     "closure=in_progress")
+    assert "结算滑单" in proc.stdout
+
+
+def test_settle_watch_evidence_cli_failure_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "clifail"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 3
+    assert records[-1]["detail"] == "settle_watch_failed"
+
+
+def test_settle_watch_malformed_json_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "garbage"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 3
+    assert records[-1]["detail"] == "settle_watch_failed"
+
+
+def test_settle_watch_closure_missing_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "noclosure"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 3
+    assert records[-1]["detail"] == "settle_watch_failed"
+
+
+def test_settle_watch_invokes_evidence_cli_readonly_after_finalize(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log_path = fake_repo / "evidence_invocations.jsonl"
+    lines = log_path.read_text().splitlines()
+    assert len(lines) == 1
+    # 只读: 无 --execute (settle-watch 永不驱动结算, 只读数报警)
+    assert "--execute" not in lines[0]
+    assert "--json" in lines[0]
+    assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL}" in lines[0]
+    assert "--trial-id trial-btst-regime-r1" in lines[0]
+    # 顺序: settle-watch 在 finalize 之后 (链尾)
+    records = _history(fake_repo)
+    assert [r["stage"] for r in records][-2:] == ["finalize", "settle-watch"]
+
+
+# ---- settle-watch consumer 直测 (真实逻辑, 不经 sh; R247) ----
+
+def _consumer_source() -> str:
+    text = NIGHTLY.read_text()
+    marker = "SETTLE_WATCH_PY=$(cat <<'PYEOF'"
+    start = text.index(marker) + len(marker)
+    begin = text.index("\n", start) + 1
+    end = text.index("\nPYEOF", begin)
+    return text[begin:end]
+
+
+def _canned_evidence_body(doc: dict) -> str:
+    # consumer 以 [sys.executable, cli] 调用 → 桩必须是 python 脚本;
+    # 直接打印 JSON 文本 (repr 转义, 无二次 dumps)
+    return "#!/usr/bin/env python3\nprint(" + repr(json.dumps(doc)) + ")\n"
+
+
+def _run_consumer(tmp_path: Path, body: str) -> subprocess.CompletedProcess:
+    cli = tmp_path / "evidence_stub"
+    cli.write_text(body)
+    cli.chmod(0o755)
+    return subprocess.run(
+        [sys.executable, "-c", _consumer_source(), str(cli),
+         str(tmp_path / "trial-root"), "trial-x", str(tmp_path / "cal.json")],
+        capture_output=True, text=True, timeout=TIMEOUT_S,
+    )
+
+
+def _closure_doc(champion_overdue: bool, challenger_overdue: bool,
+                 target: str = "2026-09-22") -> dict:
+    def arm(overdue: bool) -> dict:
+        return {"open_lots": [{"security_id": "600162.SH",
+                               "target_exit_session": target,
+                               "exit_overdue": overdue}]}
+    return {"closure": {"status": "in_progress", "arms": {
+        "champion": arm(champion_overdue), "challenger": arm(challenger_overdue)}}}
+
+
+def test_consumer_slipped_any_arm_overdue_exit4_single_line(tmp_path: Path) -> None:
+    doc = _closure_doc(True, False)
+    proc = _run_consumer(tmp_path, _canned_evidence_body(doc))
+    assert proc.returncode == 4, proc.stdout + proc.stderr
+    assert proc.stdout == ("SLIPPED lots=600162.SH@2026-09-22 "
+                           "closure=in_progress\n")
+
+
+def test_consumer_dedupes_tags_and_reports_min_pending_target(tmp_path: Path) -> None:
+    doc = {"closure": {"status": "in_progress", "arms": {
+        "champion": {"open_lots": [
+            {"security_id": "600162.SH", "target_exit_session": "2026-09-22",
+             "exit_overdue": False}]},
+        "challenger": {"open_lots": [
+            {"security_id": "600162.SH", "target_exit_session": "2026-09-22",
+             "exit_overdue": False},
+            {"security_id": "000001.SZ", "target_exit_session": "2026-09-23",
+             "exit_overdue": False}]}}}}
+    proc = _run_consumer(tmp_path, _canned_evidence_body(doc))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == ("PENDING open=3 target=2026-09-22 "
+                           "closure=in_progress\n")
+
+
+def test_consumer_settled_and_failure_shapes(tmp_path: Path) -> None:
+    settled = {"closure": {"status": "complete", "arms": {
+        "champion": {"open_lots": []}, "challenger": {"open_lots": []}}}}
+    proc = _run_consumer(tmp_path, _canned_evidence_body(settled))
+    assert (proc.returncode, proc.stdout) == (0, "SETTLED open=0 closure=complete\n")
+    # open_lots 键缺席 = 形态漂移 fail-closed (不静默当作零持仓)
+    drift = {"closure": {"status": "in_progress", "arms": {"champion": {}}}}
+    proc = _run_consumer(tmp_path, _canned_evidence_body(drift))
+    assert proc.returncode == 3
+    assert "open_lots_missing" in proc.stderr
+    # evidence CLI 非零退出 (python 桩: stderr + exit 2)
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nimport sys\n"
+                  "sys.stderr.write('boom\\n')\nsys.exit(2)\n")
+    assert proc.returncode == 3
+    assert "evidence_cli_failed" in proc.stderr
+
+
+def test_consumer_fail_closed_on_garbage_and_missing_closure(tmp_path: Path) -> None:
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('not-json')\n")
+    assert proc.returncode == 3
+    assert "json_malformed" in proc.stderr
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('{\"status\": \"ok\"}')\n")
+    assert proc.returncode == 3
+    assert "closure_missing" in proc.stderr
 
 
 def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:
@@ -841,5 +1079,4 @@ def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:
 
 
 if __name__ == "__main__":
-    import sys
     sys.exit(pytest.main([__file__, "-v"]))
