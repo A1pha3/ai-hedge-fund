@@ -121,7 +121,11 @@ def _open_lots_by_arm(closure: dict[str, Any]) -> dict[str, list[dict[str, Any]]
 
 
 def _closure_check(closure: dict[str, Any], open_by_arm: dict[str, list]) -> dict[str, Any]:
-    """closure 段判定 (R245 谓词消费面); fail 子形态固定判定序。"""
+    """closure 段判定 (R245 谓词消费面); fail 子形态固定判定序:
+    spine 缺席 → past_due 扫描 → exit_overdue 扫描 → latest_bar 缺席 →
+    status 粗码兜底。精确码先于 status 兜底 — blocked 世界 (past_due/
+    exit_overdue 的载体形态) 必须落到精确子码, 否则该码经真实输入不可达
+    (R249 Op2 attempt 1 判定序缺陷的修复, verdict 行为不变)。"""
 
     def fail(code: str) -> dict[str, Any]:
         return _check("closure", False, code)
@@ -129,17 +133,17 @@ def _closure_check(closure: dict[str, Any], open_by_arm: dict[str, list]) -> dic
     status = closure.get("status")
     if status == "spine_unavailable":
         return fail("closure_spine_unavailable")
-    if status not in ("in_progress", "complete"):
-        return fail("closure_status_unexpected")
-    open_total = sum(len(lots) for lots in open_by_arm.values())
-    latest_bar = closure.get("latest_bar_session")
-    if open_total and latest_bar is None:
-        return fail("closure_latest_bar_missing")
     for entry in closure.get("undecided_sessions") or []:
         if entry.get("past_due"):
             return fail("closure_past_due_undecided")
     if any(lot.get("exit_overdue") for lots in open_by_arm.values() for lot in lots):
         return fail("closure_exit_overdue")
+    open_total = sum(len(lots) for lots in open_by_arm.values())
+    latest_bar = closure.get("latest_bar_session")
+    if open_total and latest_bar is None:
+        return fail("closure_latest_bar_missing")
+    if status not in ("in_progress", "complete"):
+        return fail("closure_status_unexpected")
     return _check("closure", True)
 
 

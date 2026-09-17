@@ -22,8 +22,10 @@ from pathlib import Path
 
 import pytest
 
+import scripts.v3_settlement_week_gate as gate_mod
 from scripts.v3_settlement_week_gate import (
     GateEvidenceUnavailable,
+    _preflight_check,
     evaluate,
     main as gate_main,
 )
@@ -312,3 +314,204 @@ class TestSettlementWeekGate:
     def test_gate_evidence_unavailable_exception_shape(self) -> None:
         exc = GateEvidenceUnavailable("some_code")
         assert exc.code == "some_code"
+
+
+def _gate_json(tmp_path, root, identity, bars, capsys):
+    rc = _run_gate(tmp_path, root, identity, bars, extra=["--json"])
+    payload = json.loads(capsys.readouterr().out)
+    return rc, payload
+
+
+def _codes(payload: dict) -> dict:
+    return {c["name"]: c.get("code") for c in payload["checks"]}
+
+
+class TestSettlementWeekGateAdversarialClosing:
+    """对抗收口补钉 (R249 Op2): 首轮 17 探针 11 SURVIVOR 的击杀钉。
+
+    provenance: 17 探针隔离 worktree 实跑定谳 (基线 1c5faed3 先绿在先;
+    逐探针 worktree 新建销毁 + 仅变异 scripts/v3_settlement_week_gate.py
+    单文件 + 精确串替换恰一次预检 + 定向 pytest 退出码判定 + 主仓树状态
+    断言 + PYTHONDONTWRITEBYTECODE=1), 6 TEETH + 11 SURVIVOR, 本类逐枚
+    清零: 行级等价存活 (同 check 异子码 → 恰一行断言不敏感) 由 --json
+    typed code 精确断言清零 (P4/P5/P6/P8a); 无独立触发世界的防御分支由
+    孤立世界/consumer 直测清零 (P7/P8b/P9/P11/P13/P14/P3)。探针执行器
+    /tmp 不入库 (宪法 #2: scripts/ 与 src/ 零字节)。
+    """
+
+    def test_spine_code_via_json(self, tmp_path, capsys) -> None:
+        root = _preflight_world(tmp_path)  # 无 spine
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-04"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert payload["verdict_line"] == "GATE_NOT_READY checks=closure"
+        assert _codes(payload)["closure"] == "closure_spine_unavailable"
+
+    def test_past_due_code_via_json(self, tmp_path, capsys) -> None:
+        root = _world_closure(
+            tmp_path,
+            run_exit="2026-09-30",
+            bars=("2026-09-17",),
+            champion_positions=[],
+            challenger_positions=[],
+        )
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-17"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert _codes(payload)["closure"] == "closure_past_due_undecided"
+
+    def test_exit_overdue_codes_via_json(self, tmp_path, capsys) -> None:
+        root = _world_closure(tmp_path, run_exit="2026-09-04")
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-03", "2026-09-04"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        codes = _codes(payload)
+        assert codes["closure"] == "closure_exit_overdue"
+        assert codes["exit_preflight"] == "exit_preflight_not_ready"
+
+    def test_identity_code_via_json(self, tmp_path, capsys) -> None:
+        root = _ready_world(tmp_path)
+        identity = _identity_dir(tmp_path)
+        (identity / "identity.json").write_text("{garbage", encoding="utf-8")
+        bars = _bar_source(tmp_path, ["2026-09-04"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert _codes(payload)["identity"] == "identity_manifest_corrupt"
+
+    def test_wal_code_via_json(self, tmp_path, capsys) -> None:
+        root = _ready_world(tmp_path)
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-04"])
+        (root / "arms" / "champion" / "capital.sqlite3-wal").write_bytes(
+            b"residue"
+        )
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert _codes(payload)["quiescence"] == "trial_root_not_quiescent"
+
+    def test_behind_code_via_json(self, tmp_path, capsys) -> None:
+        root = _ready_world(tmp_path)
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-03"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert _codes(payload)["bar_source"] == "bar_source_behind"
+
+    def test_latest_bar_missing_with_open_lots(self, tmp_path, capsys) -> None:
+        root = _ready_world(tmp_path)
+        (root / "bars-evidence.sqlite3").unlink()
+        _make_bars(root, [])  # schema 在, 零 bar → latest_bar 缺席而 OPEN 在场
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-04"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert payload["verdict_line"] == "GATE_NOT_READY checks=closure"
+        assert _codes(payload)["closure"] == "closure_latest_bar_missing"
+
+    def test_not_ready_join_is_declaration_order(
+        self, tmp_path, capsys
+    ) -> None:
+        # 多红世界: past_due (closure 红) + bar behind (bar_source 红) —
+        # 声明序 [closure, bar_source]; sorted 序会翻转两名字。
+        # spine 缺席世界不可作多红载体 (closure spine_unavailable 时
+        # payload 无 latest_bar, bar_source 无比较目标恒 ok — attempt 1
+        # 的世界构造缺陷, 如实入册)。
+        root = _world_closure(
+            tmp_path,
+            run_exit="2026-09-30",
+            bars=("2026-09-17",),
+            champion_positions=[],
+            challenger_positions=[],
+        )
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-03"])
+        rc = _run_gate(tmp_path, root, identity, bars)
+        assert rc == 1
+        assert _lines(capsys)[0] == "GATE_NOT_READY checks=closure,bar_source"
+
+    def test_not_seeded_empty_root_compound_red(
+        self, tmp_path, capsys
+    ) -> None:
+        root = tmp_path / "trial-root"
+        root.mkdir()
+        identity = _identity_dir(tmp_path)
+        rc = _run_gate(tmp_path, root, identity, tmp_path / "no-bar-dir")
+        assert rc == 1
+        # 无 OPEN 世界 preflight skip→ok (诚实缺位不是红) → 双红非三红
+        assert _lines(capsys)[0] == "GATE_NOT_READY checks=evidence,closure"
+        # evidence 子码精确断言 (P3 归绿探针的击杀面)
+        rc, payload = _gate_json(tmp_path, root, identity, tmp_path / "no-bar-dir", capsys)
+        assert _codes(payload)["evidence"] == "trial_not_seeded"
+
+    def test_bar_stem_shape_guard_ignores_junk_dates(
+        self, tmp_path, capsys
+    ) -> None:
+        # daily_9.csv 纯数字短串: {8} 锚拒绝 (忽略 → behind 红); 锚漂移
+        # (\d+ 捕获) → max("9","20260903")="9" ≥ target → 假绿 READY。
+        # (attempt 1 首选 99999999 恰为合法 8 位、9junk 被 $\d+ 仍拒 —
+        # 两版探针构造等价体, 如实入册后以「纯数字≠8位且排序最高」击杀。)
+        root = _ready_world(tmp_path)
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-03", "9"])
+        rc, payload = _gate_json(tmp_path, root, identity, bars, capsys)
+        assert rc == 1
+        assert _codes(payload)["bar_source"] == "bar_source_behind"
+
+    def test_preflight_subcodes_direct(self) -> None:
+        # consumer 直测 (R247 Op2 同构): status/symmetry/obligations 三
+        # 子码各自独立可达, 不经夹具世界 (world 中 findings 形态使
+        # status 先行, symmetry/obligations 分支不可达)。
+        open_arm = {"champion": [{"lot": 1}]}
+        assert (
+            _preflight_check(
+                {
+                    "status": "fail",
+                    "paired_symmetry": {"status": "ok"},
+                    "arms": {"champion": {"open_obligations": 1}},
+                },
+                open_arm,
+            )["code"]
+            == "exit_preflight_not_ready"
+        )
+        assert (
+            _preflight_check(
+                {
+                    "status": "ready",
+                    "paired_symmetry": {"status": "asymmetric"},
+                    "arms": {"champion": {"open_obligations": 1}},
+                },
+                open_arm,
+            )["code"]
+            == "exit_preflight_asymmetric"
+        )
+        assert (
+            _preflight_check(
+                {
+                    "status": "ready",
+                    "paired_symmetry": {"status": "ok"},
+                    "arms": {"champion": {"open_obligations": 0}},
+                },
+                open_arm,
+            )["code"]
+            == "exit_preflight_no_obligations"
+        )
+        # 无 OPEN 世界 → skip→ok (既有形态守卫)
+        assert _preflight_check({}, {})["status"] == "ok"
+
+    def test_root_mutation_guard_wiring(self, tmp_path, monkeypatch, capsys) -> None:
+        # 零写自证 wiring 直测: digest 前后不等 → GATE_ROOT_MUTATED rc=4
+        # (纯读路径无致写面, 注入 digest 序列是唯一可达形态 — R244
+        # vacuous-pass 限界的针对性闭合)。
+        root = _ready_world(tmp_path)
+        identity = _identity_dir(tmp_path)
+        bars = _bar_source(tmp_path, ["2026-09-04"])
+        sequence = iter(["A", "A", "A", "B"])
+        monkeypatch.setattr(
+            gate_mod, "_tree_digest", lambda _p: next(sequence)
+        )
+        rc = _run_gate(tmp_path, root, identity, bars)
+        assert rc == 4
+        assert _lines(capsys)[0] == "GATE_ROOT_MUTATED"
