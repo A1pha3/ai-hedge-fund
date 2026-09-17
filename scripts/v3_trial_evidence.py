@@ -714,6 +714,250 @@ def _preflight_symmetry(arm_results: Mapping[str, Mapping[str, Any]]) -> dict[st
     }
 
 
+def build_settlement_readout(
+    root: Path,
+    arms: Sequence[str],
+    run_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """settlements payload 段 (R244 Op1): CLOSED lot 退出成交事实冷读披露。
+
+    零结算 = typed ``none_yet`` (合法形态); 费用以平仓会话作用域关联
+    (台账列级 lot 关联为 null), 同会话多 lot typed 歧义不猜测; 已实现
+    净额显式 proxy 标注 (宪法 #2: 诊断非官方 outcome)。
+    """
+    arm_results = {
+        arm: _arm_settlements(root, arm, run_rows) for arm in arms
+    }
+    if all(result.get("status") == "none_yet" for result in arm_results.values()):
+        return {"status": "none_yet", "arms": arm_results}
+    symmetry = _settlement_symmetry(arm_results)
+    findings = any(
+        result.get("status") not in ("ok", "none_yet")
+        for result in arm_results.values()
+    ) or symmetry.get("status") != "ok"
+    return {
+        "status": "findings" if findings else "ok",
+        "arms": arm_results,
+        "paired_symmetry": symmetry,
+    }
+
+
+def _arm_settlements(
+    root: Path,
+    arm: str,
+    run_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    path = root / "arms" / arm / "capital.sqlite3"
+    try:
+        conn = _ro_connect(path)
+    except FileNotFoundError:
+        return {"status": "arm_ledger_missing", "path": str(path)}
+    try:
+        try:
+            closed = conn.execute(
+                "SELECT position_lineage_id, economic_lot_id, security_id,"
+                " cost_basis_cents, opened_by_event_id FROM positions"
+                " WHERE state = 'CLOSED' ORDER BY position_lineage_id"
+            ).fetchall()
+        except sqlite3.OperationalError as exc:
+            return {
+                "status": "error",
+                "code": "positions_schema_drift",
+                "details": {"error": str(exc)},
+            }
+        if not closed:
+            return {"status": "none_yet", "closed_lots": 0}
+        fills: dict[str, dict[str, Any]] = {}
+        for lineage, lot, security, cost_basis, opened_by in closed:
+            try:
+                events = conn.execute(
+                    "SELECT economic_event_id, effective_at FROM economic_events"
+                    " WHERE economic_lot_id = ? AND event_kind = 'TRADE_EXECUTED'"
+                    " AND economic_event_id != ? ORDER BY effective_at",
+                    (str(lot), str(opened_by)),
+                ).fetchall()
+            except sqlite3.OperationalError as exc:
+                return {
+                    "status": "error",
+                    "code": "economic_events_schema_drift",
+                    "details": {"error": str(exc)},
+                }
+            if len(events) != 1:
+                return {
+                    "status": (
+                        "closed_without_exit_fill"
+                        if not events
+                        else "multiple_exit_fills"
+                    ),
+                    "lot": {
+                        "position_lineage_id": str(lineage),
+                        "economic_lot_id": str(lot),
+                    },
+                    "exit_events": [str(row[0]) for row in events],
+                }
+            fills[str(lineage)] = {
+                "lot": str(lot),
+                "security_id": str(security),
+                "cost_basis_cents": int(cost_basis or 0),
+                "event_id": str(events[0][0]),
+                "exit_session": str(events[0][1])[:10],
+            }
+        # 会话作用域费用关联: 先收集全部平仓会话, 同会话多 lot = 歧义
+        session_lots: dict[str, list[str]] = {}
+        for lineage, info in fills.items():
+            session_lots.setdefault(info["exit_session"], []).append(lineage)
+        fee_association: dict[str, Any] = {"status": "session_scoped"}
+        session_fees: dict[str, int | None] = {}
+        for session, lot_lineages in session_lots.items():
+            if len(lot_lineages) > 1:
+                fee_association = {
+                    "status": "ambiguous",
+                    "session": session,
+                    "lot_count": len(lot_lineages),
+                }
+                session_fees[session] = None
+                continue
+            try:
+                fee_rows = conn.execute(
+                    "SELECT economic_event_id FROM economic_events"
+                    " WHERE event_kind = 'FEE_CHARGED' AND effective_at LIKE ?",
+                    (f"{session}%",),
+                ).fetchall()
+            except sqlite3.OperationalError as exc:
+                return {
+                    "status": "error",
+                    "code": "economic_events_schema_drift",
+                    "details": {"error": str(exc)},
+                }
+            total = 0
+            for (fee_event_id,) in fee_rows:
+                legs = conn.execute(
+                    "SELECT direction, cash_amount_cents FROM"
+                    " economic_event_legs WHERE economic_event_id = ?",
+                    (fee_event_id,),
+                ).fetchall()
+                for direction, cash in legs:
+                    if direction == "DEBIT" and cash is not None:
+                        total += int(cash)
+            session_fees[session] = total
+        try:
+            expectations = _preflight_expectations(run_rows, arm)
+        except TrialEvidenceError as exc:
+            return {
+                "status": "error",
+                "code": exc.code,
+                "details": exc.details,
+            }
+        settlements: list[dict[str, Any]] = []
+        for lineage, info in fills.items():
+            try:
+                legs = conn.execute(
+                    "SELECT asset_kind, direction, cash_amount_cents,"
+                    " quantity_units FROM economic_event_legs"
+                    " WHERE economic_event_id = ?",
+                    (info["event_id"],),
+                ).fetchall()
+            except sqlite3.OperationalError as exc:
+                return {
+                    "status": "error",
+                    "code": "economic_event_legs_schema_drift",
+                    "details": {"error": str(exc)},
+                }
+            proceeds = sum(
+                int(cash)
+                for kind, direction, cash, _ in legs
+                if kind == "CASH" and direction == "CREDIT" and cash is not None
+            )
+            quantity = sum(
+                int(qty)
+                for kind, _, _, qty in legs
+                if kind == "SECURITY" and qty is not None
+            )
+            if not legs or proceeds <= 0 or quantity <= 0:
+                return {
+                    "status": "error",
+                    "code": "exit_leg_shape_unexpected",
+                    "details": {"event_id": info["event_id"], "legs": len(legs)},
+                }
+            fees = session_fees.get(info["exit_session"])
+            net = (
+                None
+                if fees is None
+                else proceeds - info["cost_basis_cents"] - fees
+            )
+            expected = expectations.get(lineage)
+            target = (
+                expected.target_exit_session.isoformat() if expected else None
+            )
+            deferral = (
+                None
+                if target is None or target == info["exit_session"]
+                else {
+                    "target_exit_session": target,
+                    "actual_exit_session": info["exit_session"],
+                }
+            )
+            settlements.append(
+                {
+                    "security_id": info["security_id"],
+                    "quantity_units": quantity,
+                    "exit_session": info["exit_session"],
+                    "proceeds_cents": proceeds,
+                    "exit_fees_cents": fees,
+                    "cost_basis_cents": info["cost_basis_cents"],
+                    "realized_net_proxy_cents": net,
+                    "realized_note": "proxy (诊断非官方 outcome)",
+                    "deferral": deferral,
+                }
+            )
+        settlements.sort(key=lambda item: item["security_id"])
+        return {
+            "status": "ok",
+            "settlements": settlements,
+            "fee_association": fee_association,
+        }
+    finally:
+        conn.close()
+
+
+def _settlement_symmetry(
+    arm_results: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any]:
+    ok_arms = {
+        arm: result
+        for arm, result in arm_results.items()
+        if result.get("status") == "ok"
+    }
+    if len(ok_arms) != len(arm_results) or len(ok_arms) < 2:
+        return {
+            "status": "not_comparable",
+            "note": "有臂未达 ok, 对称性不判定 (如实披露, 不猜测)",
+        }
+    fingerprints = {
+        arm: json.dumps(
+            sorted(
+                (
+                    item["security_id"],
+                    item["quantity_units"],
+                    item["exit_session"],
+                    item["proceeds_cents"],
+                    item["exit_fees_cents"],
+                )
+                for item in result["settlements"]
+            ),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for arm, result in ok_arms.items()
+    }
+    if len(set(fingerprints.values())) == 1:
+        return {"status": "ok"}
+    return {
+        "status": "asymmetric",
+        "detail": {arm: json.loads(v) for arm, v in fingerprints.items()},
+    }
+
+
 def build_exit_preflight(
     root: Path,
     arms: Sequence[str],
@@ -855,6 +1099,7 @@ def collect_evidence(
             published_bars={date.fromisoformat(key) for key in bars},
             calendar_dates=calendar_dates,
         ),
+        "settlements": build_settlement_readout(root, arms, run_rows),
         "freshness": {
             "latest_bar_session": latest_bar,
             "latest_nav_as_of": latest_nav_as_of,
@@ -974,6 +1219,57 @@ def render_human(payload: Mapping[str, Any]) -> str:
                 "退出预检双臂对称: ⚠ asymmetric {}".format(
                     symmetry.get("detail") or ""
                 )
+            )
+    settlements = payload.get("settlements") or {}
+    if settlements.get("status") == "none_yet":
+        lines.append("结算读数: 暂无已平仓 lot (none_yet)")
+    elif settlements:
+        for arm, result in settlements.get("arms", {}).items():
+            status = result.get("status")
+            if status == "none_yet":
+                continue
+            if status in ("closed_without_exit_fill", "multiple_exit_fills"):
+                lines.append(
+                    "结算 [{}]: ⚠ {} {}".format(
+                        arm, status, result.get("lot") or result.get("exit_events") or ""
+                    )
+                )
+                continue
+            if status == "error":
+                lines.append(
+                    "结算 [{}]: ⚠ {} {}".format(
+                        arm, result.get("code"), result.get("details") or {}
+                    )
+                )
+                continue
+            for item in result.get("settlements", []):
+                fees = item.get("exit_fees_cents")
+                net = item.get("realized_net_proxy_cents")
+                deferral = item.get("deferral")
+                lines.append(
+                    "结算 [{}]: {} ×{} → 退出 {} · proceeds {} 分 · 费用 {} ·"
+                    " 已实现净额 proxy {} 分{}".format(
+                        arm,
+                        item["security_id"],
+                        item["quantity_units"],
+                        item["exit_session"],
+                        item["proceeds_cents"],
+                        "歧义" if fees is None else "{} 分".format(fees),
+                        "歧义" if net is None else "{} 分".format(net),
+                        ""
+                        if not deferral
+                        else " · 顺延 {}→{}".format(
+                            deferral["target_exit_session"],
+                            deferral["actual_exit_session"],
+                        ),
+                    )
+                )
+        sym = settlements.get("paired_symmetry") or {}
+        if sym.get("status") == "ok":
+            lines.append("结算双臂对称: ok")
+        elif sym.get("status") == "asymmetric":
+            lines.append(
+                "结算双臂对称: ⚠ asymmetric {}".format(sym.get("detail") or "")
             )
     return "\n".join(lines) + "\n"
 

@@ -51,7 +51,7 @@ def _make_arm_ledger(root: Path, arm: str, ratios: list[tuple[str, int | None, i
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.execute(
-        f"CREATE TABLE nav_observations ({NAV_COLUMNS})"
+        f"CREATE TABLE IF NOT EXISTS nav_observations ({NAV_COLUMNS})"
     )
     for index, (as_of, num, den) in enumerate(ratios):
         kind = "NO_PRIOR_OBSERVATION" if num is None else "FINITE"
@@ -66,7 +66,7 @@ def _make_arm_ledger(root: Path, arm: str, ratios: list[tuple[str, int | None, i
         )
     conn.execute(
         """
-        CREATE TABLE positions (
+        CREATE TABLE IF NOT EXISTS positions (
             position_lineage_id TEXT, economic_lot_id TEXT, security_id TEXT,
             state TEXT, settled_quantity_units INTEGER,
             tradable_quantity_units INTEGER,
@@ -615,7 +615,7 @@ def _make_preflight_arm(
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.execute(
-        f"CREATE TABLE nav_observations ({NAV_COLUMNS})"
+        f"CREATE TABLE IF NOT EXISTS nav_observations ({NAV_COLUMNS})"
     )
     conn.execute(
         "INSERT INTO nav_observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -646,7 +646,7 @@ def _make_preflight_arm(
     )
     conn.execute(
         """
-        CREATE TABLE positions (
+        CREATE TABLE IF NOT EXISTS positions (
             position_lineage_id TEXT, economic_lot_id TEXT, security_id TEXT,
             state TEXT, settled_quantity_units INTEGER,
             tradable_quantity_units INTEGER,
@@ -664,13 +664,35 @@ def _make_preflight_arm(
          opening_event_id, opening_at),
     )
     conn.execute(
-        "CREATE TABLE economic_events ("
-        "economic_event_id TEXT, event_kind TEXT, effective_at TEXT)"
+        "CREATE TABLE IF NOT EXISTS economic_events ("
+        "economic_event_id TEXT, event_kind TEXT, effective_at TEXT,"
+        " idempotency_key TEXT, stream_version INTEGER, portfolio_id TEXT,"
+        " position_lineage_id TEXT, economic_lot_id TEXT,"
+        " execution_mode TEXT, source_authority TEXT, recorded_at TEXT,"
+        " correction_of_event_id TEXT, payload_json TEXT,"
+        " payload_content_hash TEXT, canonical_event_json TEXT)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS economic_event_legs ("
+        "leg_id TEXT, economic_event_id TEXT, sequence INTEGER,"
+        " asset_kind TEXT, direction TEXT, cash_amount_cents INTEGER,"
+        " security_id TEXT, quantity_units INTEGER)"
     )
     if with_event:
         conn.execute(
-            "INSERT INTO economic_events VALUES (?,?,?)",
-            (opening_event_id, opening_kind, opening_at),
+            "INSERT INTO economic_events (economic_event_id, idempotency_key,"
+            " stream_version, event_kind, portfolio_id, position_lineage_id,"
+            " economic_lot_id, execution_mode, source_authority, effective_at,"
+            " recorded_at, correction_of_event_id, payload_json,"
+            " payload_content_hash, canonical_event_json)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                opening_event_id, f"ik-{opening_event_id}", 1, opening_kind,
+                f"pf-{TRIAL_ID}", lineage, lot, "daily_bar_proxy",
+                "daily-bar-proxy.trial", opening_at, opening_at, None,
+                json.dumps({"event_kind": opening_kind, "legs": []}),
+                "h", "{}",
+            ),
         )
     conn.commit()
     conn.close()
@@ -885,3 +907,213 @@ class TestExitPreflight:
         assert "退出预检 [champion]: 600162.SH ×300 → 信号 2026-09-03" in out
         assert "退出 2026-09-13 (限价下限 1 分) · bar 待发布(预期)" in out
         assert "退出预检双臂对称: ok" in out
+
+
+# ---------------------------------------------------------------------------
+# TestSettlementReadout (R244 Op1): 结算事后核对面
+#
+# CLOSED lot 的退出成交事实从臂台账冷读披露: 平仓 TRADE_EXECUTED (非
+# opened_by_event_id) 的会话/CASH CREDIT 总价/SECURITY DEBIT 数量; 退出费用
+# 以平仓会话作用域 FEE_CHARGED 关联 (台账列级 lot 关联为 null, 多 lot 同
+# 会话 typed 歧义); 已实现净额 = proceeds − cost_basis − exit_fees 显式
+# proxy (宪法 #2: 诊断非官方 outcome); 顺延披露 (成交会话 vs 决策目标);
+# 双臂对称; 零结算 none_yet; 零写纪律。
+# ---------------------------------------------------------------------------
+
+
+def _settle_lot(
+    root: Path,
+    arm: str,
+    lineage: str,
+    lot: str,
+    *,
+    session: str = "2026-09-13",
+    proceeds_cents: int = 171000,
+    qty: int = 300,
+    fee_cents: int = 52,
+    cost_basis_cents: int = 165000,
+) -> None:
+    """把 OPEN lot 平仓: 追加平仓 TRADE_EXECUTED (+可选 FEE_CHARGED) 并置 CLOSED。"""
+    path = root / "arms" / arm / "capital.sqlite3"
+    conn = sqlite3.connect(path)
+    event_id = f"eco-exit-{arm}-{session}"
+    conn.execute(
+        "INSERT INTO economic_events (economic_event_id, idempotency_key,"
+        " stream_version, event_kind, portfolio_id, position_lineage_id,"
+        " economic_lot_id, execution_mode, source_authority, effective_at,"
+        " recorded_at, correction_of_event_id, payload_json,"
+        " payload_content_hash, canonical_event_json)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            event_id, f"ik-{event_id}", 2, "TRADE_EXECUTED", f"pf-{TRIAL_ID}",
+            lineage, lot, "daily_bar_proxy", "daily-bar-proxy.trial",
+            f"{session}T07:00:00Z", f"{session}T07:00:00Z", None,
+            json.dumps({"event_kind": "TRADE_EXECUTED", "legs": []}),
+            "h", "{}",
+        ),
+    )
+    conn.execute(
+        "INSERT INTO economic_event_legs (leg_id, economic_event_id, sequence,"
+        " asset_kind, direction, cash_amount_cents, security_id,"
+        " quantity_units) VALUES (?,?,?,?,?,?,?,?)",
+        (f"{event_id}:cash", event_id, 0, "CASH", "CREDIT", proceeds_cents,
+         None, None),
+    )
+    conn.execute(
+        "INSERT INTO economic_event_legs (leg_id, economic_event_id, sequence,"
+        " asset_kind, direction, cash_amount_cents, security_id,"
+        " quantity_units) VALUES (?,?,?,?,?,?,?,?)",
+        (f"{event_id}:sec", event_id, 1, "SECURITY", "DEBIT", None,
+         "600162.SH", qty),
+    )
+    if fee_cents:
+        fee_id = f"eco-fee-{arm}-{session}"
+        conn.execute(
+            "INSERT INTO economic_events (economic_event_id, idempotency_key,"
+            " stream_version, event_kind, portfolio_id, position_lineage_id,"
+            " economic_lot_id, execution_mode, source_authority, effective_at,"
+            " recorded_at, correction_of_event_id, payload_json,"
+            " payload_content_hash, canonical_event_json)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (
+                fee_id, f"ik-{fee_id}", 3, "FEE_CHARGED", f"pf-{TRIAL_ID}",
+                None, None, "daily_bar_proxy", "daily-bar-proxy.trial",
+                f"{session}T07:00:00Z", f"{session}T07:00:00Z", None,
+                json.dumps({"event_kind": "FEE_CHARGED", "legs": []}),
+                "h", "{}",
+            ),
+        )
+        conn.execute(
+            "INSERT INTO economic_event_legs (leg_id, economic_event_id,"
+            " sequence, asset_kind, direction, cash_amount_cents,"
+            " security_id, quantity_units) VALUES (?,?,?,?,?,?,?,?)",
+            (f"{fee_id}:fee", fee_id, 0, "CASH", "DEBIT", fee_cents, None, None),
+        )
+    conn.execute(
+        "UPDATE positions SET state='CLOSED', settled_quantity_units=0,"
+        " cost_basis_cents=? WHERE position_lineage_id=?",
+        (cost_basis_cents, lineage),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _settled_world(
+    tmp_path: Path,
+    *,
+    champion_settle: dict | None = None,
+    challenger_settle: dict | None = None,
+) -> Path:
+    """预检世界 + 双臂平仓 (默认对称: 同会话同价格)。"""
+    root = _preflight_world(tmp_path)
+    _settle_lot(root, "champion", "shadow:shadow-line-pf", "lot:shadow-line-pf",
+                **(champion_settle if champion_settle is not None else {}))
+    _settle_lot(root, "challenger", "shadow:shadow-line-pf", "lot:shadow-line-pf",
+                **(challenger_settle if challenger_settle is not None else {}))
+    return root
+
+
+class TestSettlementReadout:
+    def test_none_yet_when_all_open(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+        payload = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
+        assert payload["settlements"]["status"] == "none_yet"
+        assert "暂无已平仓" in render_human(payload)
+
+    def test_settled_lot_full_readout_and_symmetry(self, tmp_path) -> None:
+        root = _settled_world(tmp_path)
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "settlements"
+        ]
+        assert section["status"] == "ok"
+        assert section["paired_symmetry"]["status"] == "ok"
+        item = section["arms"]["champion"]["settlements"][0]
+        assert item == {
+            "security_id": "600162.SH",
+            "quantity_units": 300,
+            "exit_session": "2026-09-13",
+            "proceeds_cents": 171000,
+            "exit_fees_cents": 52,
+            "cost_basis_cents": 165000,
+            "realized_net_proxy_cents": 5948,
+            "realized_note": "proxy (诊断非官方 outcome)",
+            "deferral": None,
+        }
+
+    def test_settled_zero_write(self, tmp_path) -> None:
+        root = _settled_world(tmp_path)
+
+        def tree_digest() -> dict[str, str]:
+            out: dict[str, str] = {}
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    out[str(path.relative_to(root))] = hashlib.sha256(
+                        path.read_bytes()
+                    ).hexdigest()
+            return out
+
+        before = tree_digest()
+        collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
+        assert tree_digest() == before
+
+    def test_exit_deferral_disclosed(self, tmp_path) -> None:
+        root = _settled_world(
+            tmp_path, champion_settle={"session": "2026-09-23"}
+        )
+        item = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "settlements"
+        ]["arms"]["champion"]["settlements"][0]
+        assert item["deferral"] == {
+            "target_exit_session": "2026-09-13",
+            "actual_exit_session": "2026-09-23",
+        }
+
+    def test_multi_lot_same_session_fee_ambiguous(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+        _settle_lot(root, "champion", "shadow:shadow-line-pf",
+                    "lot:shadow-line-pf")
+        second = _make_preflight_arm
+        _make_preflight_arm(
+            root, "champion",
+            lineage="shadow:shadow-line-pf-2", lot="lot:shadow-line-pf-2",
+            opening_event_id="eco-pf-2",
+        )
+        _settle_lot(root, "champion", "shadow:shadow-line-pf-2",
+                    "lot:shadow-line-pf-2")
+        arm = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "settlements"
+        ]["arms"]["champion"]
+        assert arm["fee_association"]["status"] == "ambiguous"
+
+    def test_closed_without_exit_fill_typed(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+        conn = sqlite3.connect(root / "arms" / "champion" / "capital.sqlite3")
+        conn.execute(
+            "UPDATE positions SET state='CLOSED', settled_quantity_units=0"
+            " WHERE position_lineage_id='shadow:shadow-line-pf'"
+        )
+        conn.commit()
+        conn.close()
+        arm = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "settlements"
+        ]["arms"]["champion"]
+        assert arm["status"] == "closed_without_exit_fill"
+
+    def test_settlement_symmetry_asymmetric(self, tmp_path) -> None:
+        root = _settled_world(
+            tmp_path, challenger_settle={"proceeds_cents": 160000}
+        )
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "settlements"
+        ]
+        assert section["status"] == "findings"
+        assert section["paired_symmetry"]["status"] == "asymmetric"
+
+    def test_proxy_label_in_render(self, tmp_path) -> None:
+        root = _settled_world(tmp_path)
+        out = render_human(
+            collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
+        )
+        assert "结算 [champion]: 600162.SH ×300 → 退出 2026-09-13" in out
+        assert "已实现净额 proxy 5948 分" in out
+        assert "退出预检" in out
