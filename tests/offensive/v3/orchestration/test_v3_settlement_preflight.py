@@ -21,6 +21,19 @@
 
 fixture 复用 ``test_trial_session_driver`` 的官方栈世界 (live_candidates
  crib); 入场先行经官方 advance CLI 子进程预结算 (与生产夜链同参数面)。
+
+Provenance (R246 Op2 对抗收口, 2026-09-18): 13 变异探针隔离 worktree 实跑
+定谳 (基线 18 先绿在先) — 13/13 TEETH 零 SURVIVOR: P1 结算核验接线摘除
+(读数钉)/P2 零写自证摘除 (rc=4 钉)/P3 WAL 守卫摘除 (冷态钉)/P4 symlink
+守卫摘除 (Op2 补钉 test_symlink_component_rejected — 静态自检发现 Op1
+「已实现未钉」缺口)/P5 平价链 pre_close 规则漂移 (合成钉)/P6 模板最新性
+摘除 (模板钉)/P7 逐字节复制摘除 (合成钉)/P8 多退出会话歧义摘除 (歧义钉)/
+P9 零义务拒绝摘除 (零义务钉)/P10 --execute 摘除 (argv 钉)/P11 排练
+bar 源错指真实源 (argv 钉)/P12 双臂对称检查摘除 (Op2 补钉
+test_asymmetric_settlements_typed_failure — e2e 只喂 ok 形态, 独立钉
+必须专门喂 asymmetric)/P13 退出费会话作用域检查摘除 (费用钉)。已知限界
+如实入册: 零写 rc=4 钉的杀伤面是工具自身写生产面的未来回归 (探针以真实
+突变 production root 取证), 纯读路径变异无致写形态。
 """
 
 from __future__ import annotations
@@ -154,6 +167,7 @@ def _canned_evidence(
     quantity_units: int = 300,
     proceeds_cents: int = 327_000,
     exit_fees_cents: int | None = 500,
+    paired_symmetry: str = "ok",
 ):
     """collect_evidence 的 canned 替身 (预检面 / 结算面两次调用按 root 分派)。"""
     obligation = {
@@ -229,7 +243,7 @@ def _canned_evidence(
             "settlements": {
                 "status": settlements_status,
                 "arms": arms_payload,
-                "paired_symmetry": {"status": symmetry_status},
+                "paired_symmetry": {"status": paired_symmetry},
             },
         }
 
@@ -257,6 +271,16 @@ class TestGuards:
         rc, payload = _run(_base_argv(root, tmp_path, tmp_path), capsys)
         assert rc == 2
         assert payload["code"] == "trial_root_not_quiescent"
+        assert payload["production_root_untouched"] is True
+
+    def test_symlink_component_rejected(self, tmp_path, capsys) -> None:
+        root = tmp_path / "root"
+        root.mkdir()
+        (root / "decisions.sqlite3").write_bytes(b"cold")
+        (root / "link").symlink_to(tmp_path / "elsewhere")
+        rc, payload = _run(_base_argv(root, tmp_path, tmp_path), capsys)
+        assert rc == 2
+        assert payload["code"] == "trial_root_symlink"
         assert payload["production_root_untouched"] is True
 
     def test_missing_bar_source_typed(self, tmp_path, capsys) -> None:
@@ -533,6 +557,28 @@ class TestSettlementVerification:
         assert rc == 3
         assert payload["ok"] is False
         assert payload["code"] == "settlement_shape_unexpected"
+
+    def test_asymmetric_settlements_typed_failure(self, tmp_path, capsys,
+                                                  monkeypatch) -> None:
+        """双臂各自 ok 但配对对称性异常 — 独立可观察 (P12 靶钉)。"""
+        root = tmp_path / "root"
+        root.mkdir()
+        _bar_source(tmp_path)
+        fake, _ = _canned_evidence(
+            open_obligations=1, paired_symmetry="asymmetric"
+        )
+        import scripts.v3_settlement_preflight as tool
+
+        monkeypatch.setattr(tool, "collect_evidence", fake)
+        monkeypatch.setattr(
+            tool, "_run_advance",
+            lambda argv, cwd: (0, {"ok": True, "mode": "execute"}, ""),
+        )
+        rc, payload = _run(_base_argv(root, tmp_path, tmp_path), capsys)
+        assert rc == 3
+        assert payload["ok"] is False
+        assert payload["code"] == "settlement_shape_unexpected"
+        assert payload.get("paired_symmetry") == "asymmetric"
 
     def test_zero_closed_lots_typed_failure(self, tmp_path, capsys,
                                             monkeypatch) -> None:
