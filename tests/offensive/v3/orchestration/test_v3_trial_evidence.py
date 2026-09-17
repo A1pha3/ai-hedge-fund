@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -22,6 +23,7 @@ from scripts.v3_trial_evidence import (
     build_paired_points,
     collect_evidence,
     main as evidence_main,
+    render_human,
     render_json,
 )
 
@@ -560,3 +562,311 @@ def test_pending_exit_first_declared_exit_wins(tmp_path) -> None:
     payload = collect_evidence(root, TRIAL_ID)
     champion = payload["pending_exits"]["champion"]
     assert champion["positions"][0]["target_exit_session"] == "2026-10-05"
+
+
+# ---------------------------------------------------------------------------
+# TestExitPreflight (R243 Op1): 首次退出结算只读预检面
+#
+# R226 条款⑤ derive_exit_obligations 的首个真实数据消费面; 退出会话从权威
+# 日历经 derive_trading_schedule 单一实现派生 (零 T+10 算术 fork); 决策行
+# LineExpectation 建议性交叉核对; 双臂对称核对; bar 就绪披露 (未发布=预期,
+# 不判失败); 零写纪律 (immutable 冷读, root 树 digest 前后一致)。
+# ---------------------------------------------------------------------------
+
+_PREFLIGHT_CAL = {date(2026, 9, day) for day in range(1, 31)}
+
+
+def _preflight_run_decision(
+    qty: int = 300,
+    exit_session: str = "2026-09-13",
+    security: str = "600162.SH",
+    line_id: str = "shadow-line-pf",
+) -> dict:
+    return {
+        "artifact_kind": "shadow_decision",
+        "target_entry_session": "2026-09-03",
+        "counterfactual_lines": [
+            {
+                "shadow_line_id": line_id,
+                "security_id": security,
+                "target_quantity_units": qty,
+                "target_exit_session": exit_session,
+                "limit_price_cents": 550,
+            }
+        ],
+    }
+
+
+def _make_preflight_arm(
+    root: Path,
+    arm: str,
+    *,
+    lineage: str,
+    lot: str,
+    security: str = "600162.SH",
+    qty: int = 300,
+    opening_event_id: str = "eco-pf-1",
+    opening_kind: str = "TRADE_EXECUTED",
+    opening_at: str = "2026-09-04T07:00:00+00:00",
+    with_event: bool = True,
+    state: str = "OPEN",
+) -> None:
+    path = root / "arms" / arm / "capital.sqlite3"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute(
+        f"CREATE TABLE nav_observations ({NAV_COLUMNS})"
+    )
+    conn.execute(
+        "INSERT INTO nav_observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            f"nav-{arm}-0", f"pf-{TRIAL_ID}", "AS_OBSERVED", None,
+            "2026-09-03T07:00:00+00:00", "2026-09-03T07:00:00+00:00", 0,
+            None, 10000000, 10000000, 10000000, 1, 1, "NO_PRIOR_OBSERVATION",
+            None, None,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO nav_observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            f"nav-{arm}-1", f"pf-{TRIAL_ID}", "AS_OBSERVED", None,
+            "2026-09-04T07:00:00+00:00", "2026-09-04T07:00:00+00:00", 1,
+            None, 10000000, 10000000, 10000000, 1, 1, "FINITE",
+            9999999, 10000000,
+        ),
+    )
+    conn.execute(
+        "INSERT INTO nav_observations VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (
+            f"nav-{arm}-2", f"pf-{TRIAL_ID}", "AS_OBSERVED", None,
+            "2026-09-07T07:00:00+00:00", "2026-09-07T07:00:00+00:00", 2,
+            None, 10000000, 10000000, 10000000, 1, 1, "FINITE",
+            9995000, 10000000,
+        ),
+    )
+    conn.execute(
+        """
+        CREATE TABLE positions (
+            position_lineage_id TEXT, economic_lot_id TEXT, security_id TEXT,
+            state TEXT, settled_quantity_units INTEGER,
+            tradable_quantity_units INTEGER,
+            share_receivable_quantity_units INTEGER, cost_basis_cents INTEGER,
+            producer_namespace TEXT, research_program_id TEXT,
+            economic_lineage_id TEXT, stage_id TEXT,
+            opened_by_event_id TEXT, updated_by_event_id TEXT, updated_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO positions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (lineage, lot, security, state, qty, qty, 0, 165000,
+         "btst", PROGRAM, "eline-t1", "stage-t1", opening_event_id,
+         opening_event_id, opening_at),
+    )
+    conn.execute(
+        "CREATE TABLE economic_events ("
+        "economic_event_id TEXT, event_kind TEXT, effective_at TEXT)"
+    )
+    if with_event:
+        conn.execute(
+            "INSERT INTO economic_events VALUES (?,?,?)",
+            (opening_event_id, opening_kind, opening_at),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _preflight_world(
+    tmp_path: Path,
+    *,
+    decisions: list | None = None,
+    champion_kwargs: dict | None = None,
+    challenger_kwargs: dict | None = None,
+    bars: list | None = None,
+) -> Path:
+    root = tmp_path / "trial-root"
+    root.mkdir(parents=True)
+    _make_governance(root)
+    _make_decisions(
+        root,
+        decisions
+        if decisions is not None
+        else [
+            ("2026-09-03", "CHAMPION", _preflight_run_decision()),
+            ("2026-09-03", "CHALLENGER", _preflight_run_decision()),
+        ],
+    )
+    _make_preflight_arm(
+        root, "champion",
+        lineage="shadow:shadow-line-pf", lot="lot:shadow-line-pf",
+        **(champion_kwargs or {}),
+    )
+    _make_preflight_arm(
+        root, "challenger",
+        lineage="shadow:shadow-line-pf", lot="lot:shadow-line-pf",
+        **(challenger_kwargs or {}),
+    )
+    _make_bars(root, bars if bars is not None else ["2026-09-04"])
+    return root
+
+
+class TestExitPreflight:
+    def test_ready_world_full_derivation(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+        payload = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
+        section = payload["exit_preflight"]
+        assert section["status"] == "ready"
+        assert section["paired_symmetry"]["status"] == "ok"
+        champion = section["arms"]["champion"]
+        assert champion["status"] == "ok"
+        assert champion["cross_check"] == {"status": "ok", "expected_lines": 1}
+        assert champion["obligations"] == [
+            {
+                "security_id": "600162.SH",
+                "quantity_units": 300,
+                "signal_session": "2026-09-03",
+                "entry_settlement_session": "2026-09-04",
+                "target_exit_session": "2026-09-13",
+                "exit_limit_price_cents": 1,
+                "bar_status": "pending",
+            }
+        ]
+        assert section["arms"]["challenger"]["obligations"] == champion["obligations"]
+
+    def test_zero_write_with_calendar_active(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+
+        def tree_digest() -> dict[str, str]:
+            out: dict[str, str] = {}
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    out[str(path.relative_to(root))] = hashlib.sha256(
+                        path.read_bytes()
+                    ).hexdigest()
+            return out
+
+        before = tree_digest()
+        payload = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
+        assert payload["exit_preflight"]["status"] == "ready"
+        assert tree_digest() == before
+
+    def test_cross_check_quantity_breach_typed(self, tmp_path) -> None:
+        root = _preflight_world(
+            tmp_path,
+            decisions=[
+                ("2026-09-03", "CHAMPION", _preflight_run_decision(qty=999)),
+                ("2026-09-03", "CHALLENGER", _preflight_run_decision(qty=999)),
+            ],
+        )
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]
+        assert section["status"] == "findings"
+        cross = section["arms"]["champion"]["cross_check"]
+        assert cross["status"] == "breach"
+        assert cross["code"] == "exit_obligation_identity_breach"
+        assert list(cross["details"]["divergences"]) == ["quantity_units"]
+
+    def test_open_lot_without_expectation_disclosed(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path, decisions=[])
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]
+        cross = section["arms"]["champion"]["cross_check"]
+        assert cross["status"] == "breach"
+        assert cross["code"] == "exit_obligation_expectation_missing"
+        assert section["status"] == "findings"
+
+    def test_opening_event_absent_typed(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path, champion_kwargs={"with_event": False})
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]
+        arm = section["arms"]["champion"]
+        assert arm["status"] == "derivation_error"
+        assert arm["code"] == "exit_obligation_opening_event_missing"
+        assert section["status"] == "findings"
+
+    def test_opening_event_wrong_kind_typed(self, tmp_path) -> None:
+        root = _preflight_world(
+            tmp_path, champion_kwargs={"opening_kind": "MARK_TO_MARKET"}
+        )
+        arm = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]["arms"]["champion"]
+        assert arm["status"] == "derivation_error"
+        assert arm["code"] == "exit_obligation_opening_event_invalid"
+
+    def test_paired_symmetry_asymmetric_disclosed(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path, challenger_kwargs={"qty": 400})
+        section = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]
+        assert section["status"] == "findings"
+        assert section["paired_symmetry"]["status"] == "asymmetric"
+        assert section["arms"]["challenger"]["cross_check"]["status"] == "breach"
+
+    def test_calendar_unavailable_additive_legacy_shape(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path)
+        payload = collect_evidence(root, TRIAL_ID)
+        assert payload["exit_preflight"]["status"] == "calendar_unavailable"
+        assert payload["pending_exits"]["champion"]["positions"]
+        rendered = render_human(payload)
+        assert "退出预检" not in rendered
+
+    def test_entry_session_not_in_calendar_typed(self, tmp_path) -> None:
+        root = _preflight_world(
+            tmp_path,
+            champion_kwargs={"opening_at": "2026-10-31T07:00:00+00:00"},
+        )
+        arm = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)[
+            "exit_preflight"
+        ]["arms"]["champion"]
+        assert arm["status"] == "derivation_error"
+        assert arm["code"] == "exit_preflight_entry_session_not_in_calendar"
+
+    def test_bar_status_published_vs_pending(self, tmp_path) -> None:
+        root = _preflight_world(tmp_path, bars=["2026-09-13"])
+        obligations = collect_evidence(
+            root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL
+        )["exit_preflight"]["arms"]["champion"]["obligations"]
+        assert obligations[0]["bar_status"] == "published"
+
+    def test_prefix_drift_guard_with_session_driver(self, tmp_path) -> None:
+        from types import SimpleNamespace
+
+        from src.screening.offensive.v3.orchestration.session_driver import (
+            open_line_from_shadow_line,
+        )
+        from scripts.v3_trial_evidence import _LINEAGE_PREFIX, _LOT_PREFIX
+
+        line = SimpleNamespace(
+            shadow_line_id="sl-x",
+            security_id="000001.SZ",
+            target_quantity_units=1,
+            limit_price_cents=100,
+            target_exit_session=date(2026, 9, 13),
+        )
+        derived = open_line_from_shadow_line(line, entry_session=date(2026, 9, 4))
+        assert derived.position_lineage_id == _LINEAGE_PREFIX + "sl-x"
+        assert derived.economic_lot_id == _LOT_PREFIX + "sl-x"
+
+    def test_cli_human_render_preflight_lines(self, tmp_path, capsys) -> None:
+        root = _preflight_world(tmp_path)
+        calendar_file = tmp_path / "calendar.json"
+        calendar_file.write_text(
+            json.dumps(sorted(d.strftime("%Y%m%d") for d in _PREFLIGHT_CAL)),
+            encoding="utf-8",
+        )
+        rc = evidence_main(
+            [
+                "--trial-root", str(root),
+                "--trial-id", TRIAL_ID,
+                "--calendar", str(calendar_file),
+            ]
+        )
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "退出预检 [champion]: 600162.SH ×300 → 信号 2026-09-03" in out
+        assert "退出 2026-09-13 (限价下限 1 分) · bar 待发布(预期)" in out
+        assert "退出预检双臂对称: ok" in out

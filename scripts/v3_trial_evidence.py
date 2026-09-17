@@ -24,6 +24,19 @@ NAV 阶梯与 pair 决策, 但没有任何工具把它们变成可操作读数; 
   不猜测; 资本面代理计数 (CLOSED 持仓等) 单独披露并标注 proxy。
 - 纯诊断 (宪法 #2): 只披露不判定; 缺列/改名列/损坏 JSON 一律 typed
   fail-closed, 不猜测语义。发现是运营事实, 不是权限或证据结论。
+
+exit_preflight 段 (R243 Op1) — 首次退出结算只读预检: R226 条款⑤
+``derive_exit_obligations`` 的首个真实数据消费方。在官方 trial 第一次真实
+资本结算 (首批 T+10 退出 2026-09-22) 前, 把退出链在真实生产状态上端到端
+预检: 退出义务从臂台账单独派生 (ledger-only, 条款⑤本义), 退出会话从权威
+日历经 ``derive_trading_schedule`` 单一实现派生 (零 T+10 算术 fork), 决策
+行 ``counterfactual_lines`` 构造 ``LineExpectation`` 建议性交叉核对
+(``cross_check_exit_identity``), 双臂对称核对 (同一信号会话同一合约),
+bar 就绪披露 (退出会话 bar 未发布 = pending 预期, 不判失败)。
+``shadow:``/``lot:`` 前缀镜像 ``session_driver.open_line_from_shadow_line``
+的确定性派生, 由 drift-guard 测试钉死不漂。任何 lot↔line 背离 / 开仓 lot
+缺 expectation / 双臂不对称 / 坏 opening event 都以 typed 码响亮披露 ——
+在结算日前显形, 而非结算日在 append-only 证据线上爆雷。
 """
 
 from __future__ import annotations
@@ -32,10 +45,17 @@ import argparse
 import json
 import sqlite3
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping, NamedTuple, Sequence
 
+from src.screening.offensive.v3.capital.exit_liveness import (
+    EXIT_LIMIT_PRICE_CENTS,
+    ExitLivenessError,
+    LineExpectation,
+    cross_check_exit_identity,
+    derive_exit_obligations,
+)
 from src.screening.offensive.v3.evidence.paired_statistics import (
     PairedNavPoint,
     PairedStatisticsError,
@@ -46,6 +66,11 @@ from src.screening.offensive.v3.evidence.paired_statistics import (
 # 单一实现纪律: 块长语法只此一处 (数字提取 + fail-closed), 私有复用。
 from src.screening.offensive.v3.evidence.paired_statistics import (  # noqa: E402
     _sap_block_length,
+)
+from src.screening.offensive.v3.evidence.trading_schedule import (  # noqa: E402
+    TradingScheduleError,
+    derive_trading_schedule,
+    load_authoritative_dates,
 )
 from scripts.v3_trial_operational_audit import (  # noqa: E402
     TrialAuditError,
@@ -64,6 +89,20 @@ NAV_REQUIRED_COLUMNS = (
     "log_growth_nav_denominator",
 )
 POSITIONS_REQUIRED_COLUMNS = ("security_id", "state", "settled_quantity_units")
+
+# 镜像 session_driver.open_line_from_shadow_line 的确定性派生前缀
+# (position_lineage_id/economic_lot_id 由 shadow_line_id 派生)。
+# 单一实现纪律: 漂移由 test_prefix_drift_guard_with_session_driver 钉死。
+_LINEAGE_PREFIX = "shadow:"
+_LOT_PREFIX = "lot:"
+_PREFLIGHT_POSITION_COLUMNS = (
+    "position_lineage_id",
+    "economic_lot_id",
+    "security_id",
+    "state",
+    "settled_quantity_units",
+    "opened_by_event_id",
+)
 
 COVERAGE_THRESHOLDS = {
     "mature_outcomes": 150,
@@ -435,10 +474,288 @@ def _months_spanned(sessions: Sequence[date]) -> int:
     return len({(day.year, day.month) for day in sessions})
 
 
+# ---------------------------------------------------------------------------
+# exit_preflight (R243 Op1): 首次退出结算只读预检面
+# ---------------------------------------------------------------------------
+
+
+class _PreflightPositionRow(NamedTuple):
+    position_lineage_id: str
+    economic_lot_id: str
+    security_id: str
+    state: str
+    settled_quantity_units: int
+    opened_by_event_id: str
+
+
+class _RawLedgerExitView:
+    """``LedgerExitView`` on ``mode=ro&immutable=1`` sqlite3。
+
+    零写纪律: 绝不构造 src ``CapitalRepository`` (其 ``__init__`` 落
+    WAL/DDL 写副作用); 行形状镜像 ``GatewayTransactionContext``
+    ``open_position_rows`` 的派生消费面 (纯读, 无版本增长)。
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._conn = _ro_connect(path)
+
+    def open_position_rows(self) -> Sequence[_PreflightPositionRow]:
+        _require_columns(self._conn, "positions", _PREFLIGHT_POSITION_COLUMNS)
+        rows = self._conn.execute(
+            "SELECT position_lineage_id, economic_lot_id, security_id, state,"
+            " settled_quantity_units, opened_by_event_id FROM positions"
+            " ORDER BY position_lineage_id"
+        ).fetchall()
+        return [_PreflightPositionRow(*row) for row in rows]
+
+    def opening_event_for(self, event_id: str) -> tuple[str, str, str] | None:
+        try:
+            row = self._conn.execute(
+                "SELECT economic_event_id, event_kind, effective_at"
+                " FROM economic_events WHERE economic_event_id = ?",
+                (str(event_id),),
+            ).fetchone()
+        except sqlite3.OperationalError as exc:
+            raise TrialEvidenceError(
+                "economic_events_schema_drift", {"error": str(exc)}
+            ) from exc
+        if row is None:
+            return None
+        return (str(row[0]), str(row[1]), str(row[2]))
+
+    def close(self) -> None:
+        self._conn.close()
+
+
+def _preflight_parse_date(value: Any, context: Mapping[str, Any]) -> date:
+    text = str(value)
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError as exc:
+        raise TrialEvidenceError(
+            "decision_line_date_malformed", {**context, "value": text}
+        ) from exc
+
+
+def _preflight_slice_factory(
+    calendar_dates: set[date], available_at: datetime
+):
+    """官方规则: signal session = 入场结算会话在权威日历上的前一会话;
+    T+10 算术零 fork, 只经 ``derive_trading_schedule`` 单一实现。"""
+    ordered = sorted(calendar_dates)
+
+    def slice_for(entry_session: date):
+        if entry_session not in calendar_dates:
+            raise TrialEvidenceError(
+                "exit_preflight_entry_session_not_in_calendar",
+                {"entry_settlement_session": entry_session.isoformat()},
+            )
+        predecessors = [day for day in ordered if day < entry_session]
+        if not predecessors:
+            raise TrialEvidenceError(
+                "exit_preflight_signal_session_missing",
+                {"entry_settlement_session": entry_session.isoformat()},
+            )
+        try:
+            return derive_trading_schedule(
+                signal_session=predecessors[-1],
+                calendar_dates=calendar_dates,
+                available_at=available_at,
+            )
+        except TradingScheduleError as exc:
+            raise TrialEvidenceError(
+                exc.code, dict(getattr(exc, "details", {}))
+            ) from exc
+
+    return slice_for
+
+
+def _preflight_expectations(
+    run_rows: Sequence[Mapping[str, Any]], arm: str
+) -> dict[str, LineExpectation]:
+    """决策行 → LineExpectation (按 position_lineage_id); 缺字段 typed fail-closed。"""
+    expectations: dict[str, LineExpectation] = {}
+    for row in run_rows:
+        if str(row["arm"]) != str(arm).upper():
+            continue
+        for line in row["decision"].get("counterfactual_lines") or []:
+            shadow_line_id = line.get("shadow_line_id")
+            security = line.get("security_id")
+            qty = line.get("target_quantity_units")
+            exit_session = line.get("target_exit_session")
+            context = {"arm": arm, "shadow_line_id": str(shadow_line_id)}
+            if not shadow_line_id or not security or qty is None or not exit_session:
+                raise TrialEvidenceError(
+                    "decision_line_identity_incomplete", context
+                )
+            lineage = _LINEAGE_PREFIX + str(shadow_line_id)
+            if lineage in expectations:
+                raise TrialEvidenceError(
+                    "decision_line_duplicate", {**context, "position_lineage_id": lineage}
+                )
+            expectations[lineage] = LineExpectation(
+                economic_lot_id=_LOT_PREFIX + str(shadow_line_id),
+                security_id=str(security),
+                quantity_units=int(qty),
+                target_exit_session=_preflight_parse_date(exit_session, context),
+                exit_limit_price_cents=EXIT_LIMIT_PRICE_CENTS,
+            )
+    return expectations
+
+
+def _obligation_payload(
+    obligation, published_bars: set[date]
+) -> dict[str, Any]:
+    exit_session = obligation.target_exit_session
+    return {
+        "security_id": str(obligation.security_id),
+        "quantity_units": int(obligation.quantity_units),
+        "signal_session": obligation.signal_session.isoformat(),
+        "entry_settlement_session": obligation.entry_settlement_session.isoformat(),
+        "target_exit_session": exit_session.isoformat(),
+        "exit_limit_price_cents": int(obligation.exit_limit_price_cents),
+        "bar_status": "published" if exit_session in published_bars else "pending",
+    }
+
+
+def _arm_exit_preflight(
+    root: Path,
+    arm: str,
+    run_rows: Sequence[Mapping[str, Any]],
+    calendar_dates: set[date],
+    available_at: datetime,
+    published_bars: set[date],
+) -> dict[str, Any]:
+    ledger = root / "arms" / arm / "capital.sqlite3"
+    try:
+        view = _RawLedgerExitView(ledger)
+    except FileNotFoundError:
+        return {"status": "arm_ledger_missing", "path": str(ledger)}
+    try:
+        try:
+            obligations = derive_exit_obligations(
+                view, _preflight_slice_factory(calendar_dates, available_at)
+            )
+        except ExitLivenessError as exc:
+            return {
+                "status": "derivation_error",
+                "code": exc.code,
+                "details": dict(exc.details),
+            }
+        except TrialEvidenceError as exc:
+            return {
+                "status": "derivation_error",
+                "code": exc.code,
+                "details": exc.details,
+            }
+        try:
+            expectations = _preflight_expectations(run_rows, arm)
+        except TrialEvidenceError as exc:
+            return {
+                "status": "derivation_error",
+                "code": exc.code,
+                "details": exc.details,
+            }
+        try:
+            cross_check_exit_identity(obligations, expectations)
+            cross: dict[str, Any] = {
+                "status": "ok",
+                "expected_lines": len(expectations),
+            }
+        except ExitLivenessError as exc:
+            cross = {
+                "status": "breach",
+                "code": exc.code,
+                "details": dict(exc.details),
+            }
+        return {
+            "status": "ok",
+            "open_obligations": len(obligations),
+            "obligations": [
+                _obligation_payload(obligation, published_bars)
+                for obligation in obligations
+            ],
+            "cross_check": cross,
+        }
+    finally:
+        view.close()
+
+
+def _preflight_symmetry(arm_results: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    ok_arms = {
+        arm: result for arm, result in arm_results.items() if result.get("status") == "ok"
+    }
+    if len(ok_arms) != len(arm_results) or len(ok_arms) < 2:
+        return {
+            "status": "not_comparable",
+            "note": "有臂未达 ok, 对称性不判定 (如实披露, 不猜测)",
+        }
+    fingerprints = {
+        arm: json.dumps(
+            sorted(
+                (
+                    item["security_id"],
+                    item["quantity_units"],
+                    item["signal_session"],
+                    item["target_exit_session"],
+                )
+                for item in result["obligations"]
+            ),
+            ensure_ascii=False,
+            sort_keys=True,
+        )
+        for arm, result in ok_arms.items()
+    }
+    if len(set(fingerprints.values())) == 1:
+        return {"status": "ok"}
+    return {
+        "status": "asymmetric",
+        "detail": {arm: json.loads(value) for arm, value in fingerprints.items()},
+    }
+
+
+def build_exit_preflight(
+    root: Path,
+    arms: Sequence[str],
+    run_rows: Sequence[Mapping[str, Any]],
+    *,
+    published_bars: set[date],
+    calendar_dates: set[date] | None,
+) -> dict[str, Any]:
+    """exit_preflight payload 段; calendar 缺席 = typed skip (additive 形状守卫)。"""
+    if calendar_dates is None:
+        return {
+            "status": "calendar_unavailable",
+            "note": (
+                "权威日历未提供 (既有调用面/日历文件缺失) — 退出预检跳过;"
+                " 既有读数形状不变 (additive key, 消费面 fail-open)"
+            ),
+        }
+    arm_results = {
+        arm: _arm_exit_preflight(
+            root, arm, run_rows, calendar_dates, datetime.now(timezone.utc), published_bars
+        )
+        for arm in arms
+    }
+    symmetry = _preflight_symmetry(arm_results)
+    findings = any(
+        result.get("status") != "ok"
+        or result.get("cross_check", {}).get("status") != "ok"
+        for result in arm_results.values()
+    ) or symmetry.get("status") != "ok"
+    return {
+        "status": "findings" if findings else "ready",
+        "arms": arm_results,
+        "paired_symmetry": symmetry,
+    }
+
+
 def collect_evidence(
     root: Path,
     trial_id: str,
     arms: Sequence[str] = ("champion", "challenger"),
+    *,
+    calendar_dates: set[date] | None = None,
 ) -> dict[str, Any]:
     """全量只读证据 payload; 缺治理库 = 合法启动形态 (not_seeded)。"""
     facts = load_governance_facts(root, trial_id)
@@ -531,6 +848,13 @@ def collect_evidence(
         ),
         "coverage": coverage,
         "pending_exits": pending_exits,
+        "exit_preflight": build_exit_preflight(
+            root,
+            arms,
+            run_rows,
+            published_bars={date.fromisoformat(key) for key in bars},
+            calendar_dates=calendar_dates,
+        ),
         "freshness": {
             "latest_bar_session": latest_bar,
             "latest_nav_as_of": latest_nav_as_of,
@@ -610,6 +934,47 @@ def render_human(payload: Mapping[str, Any]) -> str:
             freshness["latest_bar_session"], freshness["latest_nav_as_of"]
         )
     )
+    preflight = payload.get("exit_preflight") or {}
+    if preflight and preflight.get("status") != "calendar_unavailable":
+        bar_text = {"published": "已发布", "pending": "待发布(预期)"}
+        for arm, result in preflight.get("arms", {}).items():
+            for item in result.get("obligations", []):
+                lines.append(
+                    "退出预检 [{}]: {} ×{} → 信号 {} · 入场结算 {} · 退出 {}"
+                    " (限价下限 {} 分) · bar {}".format(
+                        arm,
+                        item["security_id"],
+                        item["quantity_units"],
+                        item["signal_session"],
+                        item["entry_settlement_session"],
+                        item["target_exit_session"],
+                        item["exit_limit_price_cents"],
+                        bar_text[item["bar_status"]],
+                    )
+                )
+            if result.get("status") == "derivation_error":
+                lines.append(
+                    "退出预检派生失败 [{}]: ⚠ {} {}".format(
+                        arm, result.get("code"), result.get("details") or {}
+                    )
+                )
+                continue
+            cross = result.get("cross_check") or {}
+            if cross.get("status") != "ok":
+                lines.append(
+                    "退出预检交叉核对 [{}]: ⚠ {} {}".format(
+                        arm, cross.get("code"), cross.get("details") or {}
+                    )
+                )
+        symmetry = preflight.get("paired_symmetry") or {}
+        if symmetry.get("status") == "ok":
+            lines.append("退出预检双臂对称: ok")
+        elif symmetry.get("status") == "asymmetric":
+            lines.append(
+                "退出预检双臂对称: ⚠ asymmetric {}".format(
+                    symmetry.get("detail") or ""
+                )
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -624,11 +989,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--trial-root", default="data/v3_trial_root")
     parser.add_argument("--trial-id", required=True)
     parser.add_argument("--arms", default="champion,challenger")
+    parser.add_argument("--calendar", default="data/reports/trade_calendar.json")
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
+    calendar_dates: set[date] | None = None
+    try:
+        calendar_dates = load_authoritative_dates(args.calendar)
+    except (OSError, TradingScheduleError):
+        calendar_dates = None  # calendar_unavailable 形态在 payload 内如实披露
     try:
         payload = collect_evidence(
-            Path(args.trial_root), args.trial_id, tuple(args.arms.split(","))
+            Path(args.trial_root),
+            args.trial_id,
+            tuple(args.arms.split(",")),
+            calendar_dates=calendar_dates,
         )
     except TrialEvidenceError as exc:
         print(
