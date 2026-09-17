@@ -1245,7 +1245,28 @@ def _world_closure(
 
 
 class TestClosure:
-    """closure 段钉族 (R245 Op1)。"""
+    """closure 段钉族 (R245 Op1)。
+
+    provenance (R245 Op2 对抗收口, commit 9372c4f7 被审查面): 13 变异探针
+    隔离 worktree 实跑定谳 (R240-R244 纪律同构: 逐探针 worktree 逐次新建
+    销毁 + 仅变异 scripts/v3_trial_evidence.py 单文件 + 精确串替换恰一次 +
+    定向 pytest 退出码判定 + 主仓树状态断言 + PYTHONDONTWRITEBYTECODE=1 +
+    跑前清 __pycache__), 基线 55 先绿在先, 13/13 TEETH 零 SURVIVOR:
+    M1 接线摘除 (KeyError 族)/M2 谓词恒 complete/M4 blocked-exit_overdue
+    判定摘除/M5 window_elapsed 恒 True/M6a past_due <= → < /M7 spine 缺席
+    skip→raise/M8 drift propagate→吞掉/M9 OPEN 计数恒 0/M10 program 过滤
+    摘除/M11 非 NO_RUN revision 冒充终态/M12 渲染完局节摘除 — 各自恰正中。
+    两枚独立钉为对抗收口补钉 (各经一次 pre-commit stop→补钉→re-declare,
+    如实消耗 attempt): test_closure_blocked_exit_overdue_same_day —
+    attempt 1 静态自检发现 target == latest bar 当日边界无钉可观察 (<
+    变异等价存活); test_closure_blocked_undecided_past_due_without_open_lots
+    — attempt 2 实跑 M3 (past_due→blocked 分支摘除) SURVIVOR, 分支被
+    exit_overdue 通路遮蔽 (原钉世界 OPEN lot 恰同日逾期), 无 OPEN lot
+    世界中该分支唯一通路。过程事实如实入册: 探针的等价变异审查不能只看
+    字段断言 — status 分支可多通路到达时每条通路需独立世界钉; 静态审查
+    抓住 M6b 却漏 M3, 实跑定谳不可被静态审查替代 (R244 S5/S7 同族第三次
+    实证)。已知限界: 零写钉实现前 vacuous-pass (纯读路径无致写面)。
+    """
 
     def test_closure_in_progress_baseline(self, tmp_path) -> None:
         root = _world_closure(tmp_path)
@@ -1301,6 +1322,35 @@ class TestClosure:
         assert closure["status"] == "blocked"
         for arm in ("champion", "challenger"):
             assert closure["arms"][arm]["open_lots"][0]["exit_overdue"] is True
+
+    def test_closure_blocked_exit_overdue_same_day(self, tmp_path) -> None:
+        """当日边界: 目标退出会话 == 最新 bar 会话 (bar 已发布而 lot 未结算)
+        即为逾期分歧 — exit_overdue 判定必须取 <=, 严格 < 会漏同日未平仓。"""
+        root = _world_closure(tmp_path, run_exit="2026-09-04")
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "blocked"
+        assert closure["latest_bar_session"] == "2026-09-04"
+        for arm in ("champion", "challenger"):
+            lot = closure["arms"][arm]["open_lots"][0]
+            assert lot["target_exit_session"] == "2026-09-04"
+            assert lot["exit_overdue"] is True
+
+    def test_closure_blocked_undecided_past_due_without_open_lots(self, tmp_path) -> None:
+        """M3 独立钉: past_due→blocked 分支不得被 exit_overdue 通路遮蔽 —
+        双臂零 OPEN lot 世界中, undecided 会话 assessment <= 最新 bar 仍必须
+        blocked (decide/finalize 双缺的真实分歧形态)。"""
+        root = _world_closure(
+            tmp_path,
+            bars=("2026-09-03", "2026-09-17"),
+            champion_positions=[("lot-closed-1", "600162.SH", "CLOSED")],
+            challenger_positions=[("lot-closed-2", "600162.SH", "CLOSED")],
+        )
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "blocked"
+        assert closure["undecided_sessions"][0]["past_due"] is True
+        assert all(
+            state["open_positions"] == 0 for state in closure["arms"].values()
+        )
 
     def test_closure_spine_unavailable_typed_skip(self, tmp_path) -> None:
         root = _world(tmp_path)
