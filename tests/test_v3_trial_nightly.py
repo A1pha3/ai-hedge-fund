@@ -1244,6 +1244,9 @@ def test_settle_preflight_runs_rehearsal_when_imminent(fake_repo: Path) -> None:
     assert f"--scratch-root {fake_repo}/data/tmp/v3_settlement_preflight" in line
     # 预演工具无 --execute 面 (R246 契约): 调用方也不得注入
     assert "--execute" not in calls[0]
+    # --keep 注入面 (R248 Op2 补钉): 成功路径副本必须即清理, 探针注入 --keep
+    # (每夜副本滞留磁盘) 不得放行
+    assert "--keep" not in calls[0]
 
 
 def test_settle_preflight_rehearsal_failure_loud_advance_continues(fake_repo: Path) -> None:
@@ -1414,6 +1417,28 @@ def test_preflight_consumer_overdue_gap_still_rehearses(tmp_path: Path) -> None:
     assert len(calls) == 1
 
 
+def test_preflight_consumer_earliest_target_is_min_not_max(tmp_path: Path) -> None:
+    # R248 Op2 补钉: 既有钉双臂同 target, earliest 取 min 或 max 读数相同 —
+    # min→max 探针零钉可杀 (等价存活面)。非对称双 target: min 在窗内,
+    # max 在窗外, imminence 必须按 earliest (min) 判定并触发预演。
+    doc = {"closure": {"status": "in_progress",
+                       "latest_bar_session": "2026-09-18",
+                       "arms": {
+                           "champion": {"open_lots": [
+                               {"security_id": "600162.SH",
+                                "target_exit_session": "2026-09-22",
+                                "exit_overdue": False}]},
+                           "challenger": {"open_lots": [
+                               {"security_id": "000001.SZ",
+                                "target_exit_session": "2026-10-15",
+                                "exit_overdue": False}]}}}}
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(doc))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == "PREFLIGHT_OK exit=2026-09-22 arms=2\n"
+    assert len(calls) == 1
+
+
 def test_preflight_consumer_fail_closed_shapes(tmp_path: Path) -> None:
     # 零 OPEN → SKIP no_open 零调用
     settled = {"closure": {"status": "complete", "arms": {
@@ -1462,6 +1487,42 @@ def test_preflight_consumer_fail_closed_shapes(tmp_path: Path) -> None:
         tmp_path, "#!/usr/bin/env python3\nprint('" + mismatch + "')\n")
     assert proc.returncode == 3
     assert "positions_mismatch" in proc.stderr
+    assert calls == []
+    # target 非法日期串 (形状对而值非法) → date_malformed fail-closed
+    # (R248 Op2 补钉: ValueError 捕获分支此前无钉, 探针摘除捕获时 sh 级
+    # rc3 钉对 traceback 与 typed 码不可区分)
+    bad_date = _preflight_doc("2026-13-45", "2026-09-18")
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(bad_date))
+    assert proc.returncode == 3
+    assert "date_malformed" in proc.stderr
+    assert calls == []
+    # arm 无 open_lots 键 → open_lots_missing fail-closed (R248 Op2 补钉,
+    # R247 Op2 arms 空守卫同族: 键缺席不得静默等价零持仓)
+    no_lots_key = ('{"closure": {"status": "in_progress", '
+                   '"latest_bar_session": "2026-09-18", "arms": '
+                   '{"champion": {}, "challenger": {"open_lots": []}}}}')
+    proc, calls = _run_preflight_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('" + no_lots_key + "')\n")
+    assert proc.returncode == 3
+    assert "open_lots_missing" in proc.stderr
+    # evidence 侧畸形 JSON → json_malformed 码直测 (R248 Op2 补钉: sh 级
+    # rc3 钉对「吞掉畸形改走 closure_missing」的探针不可区分, 码必须钉死)
+    proc, calls = _run_preflight_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('not-json-evidence')\n")
+    assert proc.returncode == 3
+    assert "json_malformed" in proc.stderr
+    assert calls == []
+    # 预演报告缺 ok 键 (JSON 合法但 {"exit_session": ...}) → report_not_ok
+    # fail-closed (R248 Op2 补钉: 探针把 is not True 弱化为 is False 时,
+    # 既有 notok 钉 [ok:false] 两读数同向, 唯缺 ok 形态可区分)
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(_preflight_doc("2026-09-22",
+                                                       "2026-09-18")),
+        preflight_body="#!/usr/bin/env python3\n"
+                       "print('{\"exit_session\": \"2026-09-22\"}')\n")
+    assert proc.returncode == 3
+    assert "report_not_ok" in proc.stderr
     assert calls == []
 
 
