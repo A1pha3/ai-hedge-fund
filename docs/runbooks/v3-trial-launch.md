@@ -217,3 +217,14 @@ uv run python scripts/v3_trial_session.py finalize-missed \
      由验证式门 + 种子持仓收口——不可证明已终结的入场行仍恒拒，不要回退
      到逐对形状）
   5. 错过会话一律 `finalize-missed` 补 NO_RUN，绝不回头补 decide
+  6. **退出结算日前夜起（首个 OPEN lot 的 `target_exit_session` 当日及之前，
+     推荐 20:30 后冷态）运行一次 `v3_settlement_preflight.py` 预演**（R246）：
+     `uv run python scripts/v3_settlement_preflight.py --trial-root
+     data/v3_trial_root --identity-dir data/v3_governance_identity
+     --trial-id trial-btst-regime-r1 --calendar data/reports/trade_calendar.json
+     --bar-source data/research/btst_court/raw/daily`——生产 root 与 identity
+     目录字节级零写（树 digest 自证，rc=4 即工具自身越界），在隔离副本上
+     以官方 advance CLI 预演整条退出结算链（缺失会话 bar 以最新真实快照
+     合成平价链，只写排练目录），报告 settlements 双臂对称读数；rc=2 typed
+     拒绝 / rc=3 预演失败（副本保留供诊断）/ rc=0 结算链就绪。结算日晚间
+     照常走步骤 4（夜链 advance），真实结算以此为准——预演不构成权限。
