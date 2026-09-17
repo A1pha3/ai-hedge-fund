@@ -711,6 +711,21 @@ def _preflight_world(
 
 
 class TestExitPreflight:
+    """首次退出结算只读预检钉族 (R243 Op1, 对抗收口 R243 Op2)。
+
+    provenance: 10 变异探针隔离 worktree 实跑 10/10 TEETH 零 SURVIVOR
+    (基线 33 先绿; R240-R242 探针纪律)。杀伤面: M1 接线摘除→就绪/缺席/
+    零写族 11 钉; M2 信号会话派生 <= 错位→派生窗口真话族 7 钉 (typed
+    entry_session_mismatch); M3 交叉核对恒 ok→breach 三钉恰正中; M4 对称
+    恒 ok→不对称钉恰正中; M5 bar 恒 published→pending 披露两钉; M6 日期
+    解析日截断→expectation 漂移 breach 族 6 钉; M7 缺席 skip→raise→legacy
+    additive 形状族 13 钉; M8 前缀 LOT:→drift-guard 钉正中 session_driver
+    派生 + 交叉核对 lot mismatch 双杀; M9 渲染摘除→CLI 钉恰正中; M10
+    守卫摘除→typed 码漂移钉恰正中 (insufficient_forward_sessions ≠ 守卫
+    码)。已知限界: 零写钉的杀伤面是未来重构引入写副作用 (如 repository
+    构造落 WAL/DDL), 纯读路径单文件串变异无致写形态 (如实入册)。
+    """
+
     def test_ready_world_full_derivation(self, tmp_path) -> None:
         root = _preflight_world(tmp_path)
         payload = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
