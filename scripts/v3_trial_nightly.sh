@@ -208,7 +208,8 @@ cd "$REPO" || { echo "cd fail" >&2; exit 80; }
 
 # settle-watch consumer (R247; 纯 stdlib, 零写入): 子进程调 V3N_EVIDENCE_CLI
 # --json 冷读 closure 段, 输出恰一行 SETTLED/PENDING/SLIPPED; exit 0/0/4;
-# 证据 CLI 失败/JSON 畸形/closure 缺席/open_lots 形态漂移 → exit 3 fail-closed。
+# 证据 CLI 失败/JSON 畸形/closure 缺席/open_lots 形态漂移/open_positions 与
+# open_lots 计数背离 (R247 Op2) → exit 3 fail-closed。
 # 滑单谓词零复制: exit_overdue 由 v3_trial_evidence closure 段单一实现计算
 # (R245: target <= latest bar, 同日边界即逾期 — M6b)。
 SETTLE_WATCH_PY=$(cat <<'PYEOF'
@@ -259,6 +260,11 @@ def main():
             _fail("settle_watch_open_lots_missing:" + arm_name)
         if not isinstance(arm_lots, list):
             _fail("settle_watch_open_lots_shape:" + arm_name)
+        # open_positions (R245 closure 同源计数) 与 itemized open_lots 背离
+        # = 载荷漂移 — 静默会把漏报的 OPEN lot 当 SETTLED 假绿 (R247 Op2 补钉)
+        positions = arm.get("open_positions")
+        if positions is not None and positions != len(arm_lots):
+            _fail("settle_watch_positions_mismatch:" + arm_name)
         for lot in arm_lots:
             if not isinstance(lot, dict):
                 _fail("settle_watch_lot_shape:" + arm_name)

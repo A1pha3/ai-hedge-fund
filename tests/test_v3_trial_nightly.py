@@ -1070,6 +1070,51 @@ def test_consumer_fail_closed_on_garbage_and_missing_closure(tmp_path: Path) -> 
         tmp_path, "#!/usr/bin/env python3\nprint('{\"status\": \"ok\"}')\n")
     assert proc.returncode == 3
     assert "closure_missing" in proc.stderr
+    # arms 空 dict = closure_arms_missing fail-closed (R247 Op2 补钉:
+    # 空 arms 不得静默等价零持仓)
+    empty_arms = '{"closure": {"status": "x", "arms": {}}}'
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('" + empty_arms + "')\n")
+    assert proc.returncode == 3
+    assert "closure_arms_missing" in proc.stderr
+
+
+def test_consumer_positions_lots_mismatch_is_fail_closed(tmp_path: Path) -> None:
+    # R247 Op2 补钉: closure.open_positions (同源计数) 与 itemized open_lots
+    # 背离 = 载荷漂移 — 静默会把漏报的 OPEN lot 当 SETTLED 假绿 (漏报警通路)
+    drift = ('{"closure": {"status": "in_progress", "arms": {"champion": '
+             '{"open_positions": 2, "open_lots": [{"security_id": "600162.SH", '
+             '"target_exit_session": "2026-09-22", "exit_overdue": false}]}, '
+             '"challenger": {"open_positions": 0, "open_lots": []}}}}')
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('" + drift + "')\n")
+    assert proc.returncode == 3
+    assert "positions_mismatch" in proc.stderr
+    # open_positions 缺席 (旧形态) 不触发交叉断言 — 兼容不撕裂
+    plain = ('{"closure": {"status": "in_progress", "arms": {"champion": '
+             '{"open_lots": []}, "challenger": {"open_lots": []}}}}')
+    proc = _run_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('" + plain + "')\n")
+    assert proc.returncode == 0
+    assert proc.stdout.startswith("SETTLED open=0")
+
+
+def test_settle_watch_multi_line_output_is_fail_closed(fake_repo: Path) -> None:
+    # R247 Op2 补钉: sh 级恰一行契约 (grep -cE '^(SETTLED|PENDING|SLIPPED)'
+    # -ne 1 → settle_watch_failed) 的触发世界 — consumer 自身恒单行, 唯一
+    # 可达通路 = V3N_SETTLE_PY 注入 rogue consumer 打两行 rc=0 输出
+    rogue = _write_stub(
+        fake_repo / "rogue_settle_py",
+        '#!/bin/bash\nprintf "SETTLED open=0 closure=in_progress\\n'
+        'SETTLED open=0 closure=in_progress\\n"\nexit 0\n',
+    )
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_PY": rogue})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    assert records[-1]["stage"] == "settle-watch"
+    assert records[-1]["rc"] == 3
+    assert records[-1]["detail"] == "settle_watch_failed"
 
 
 def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:
