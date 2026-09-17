@@ -1,11 +1,12 @@
 #!/bin/bash
 # v3 官方 Trial 夜间运维链 (2026-08-28, R54 Op2 建立; R55 补全 runbook 五步序列;
-# R247 增第 6 阶段 settle-watch 结算滑单守卫)
+# R247 增第 6 阶段 settle-watch 结算滑单守卫; R248 增第 4 阶段 settle-preflight
+# 结算预演)
 #
 # runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化,
 # 由 daily_daemon.sh 的 23:05 触发点串行调用 (也可手动单跑):
 #
-# 六阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
+# 七阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
 #   1. fetch    — bar 源幂等续传 (scripts/btst_court_fetch.py, runbook 2b 前置)
 #   2. seed     — 首夜 bootstrap: regime 证据播种 (v3_trial_bootstrap.py
 #                 seed-evidence), 与 decide 共用双门; 缺席则 decide execute 在
@@ -22,7 +23,17 @@
 #                 manifest』按权威日历分流 — 交易日响亮失败
 #                 trading_day_no_manifest (烧会话不可再静默假绿); 周末/假日
 #                 维持静默; 日历过期/不可读响亮 calendar_stale/calendar_unresolved。
-#   4. advance  — 执行窗口单窗推进 (v3_trial_session.py advance --execute;
+#   4. settle-preflight — 结算预演 (R248, runbook 日度步 6 自动化): decide 后
+#                 advance 前冷读 v3_trial_evidence --json closure 段, OPEN lot
+#                 存在且 earliest target_exit_session 距 latest_bar_session
+#                 ≤ 5 日历日 → 子进程调 v3_settlement_preflight.py (R246 工具,
+#                 隔离副本预演, 生产 root 字节级零写自证) → PREFLIGHT_OK 单行
+#                 绿记录; 零 OPEN / 距离超窗 → PREFLIGHT_SKIP 绿记录; 预演
+#                 rc=3 / rc=4 root mutated / evidence 失败 / 形态漂移 → FAILS
+#                 响亮 (预演失败不阻断真实 advance — 宪法 #9 义务照常)。
+#                 结算当晚 fetch 已拉真实 bar (预演 bar 源=真实源, 缺失会话才
+#                 合成平价链) → 同夜先 dress rehearsal 再真实 advance。
+#   5. advance  — 执行窗口单窗推进 (v3_trial_session.py advance --execute;
 #                 R223 Op1 单窗化, R224 Op1 continuation): 每夜恰一次,
 #                 信号会话 = 枚举器选出的 frontier-owning pair (最新 bar
 #                 在 deepest advanceable pair 视野内 → 该 pair; 超出 →
@@ -34,8 +45,8 @@
 #                 decision_json 分歧 → 阶段失败; 冷读只见已 checkpoint
 #                 主文件: crash 残留 WAL 的 pair 本夜不可见 →
 #                 skipped_no_pairs, 次夜追平 (失败方向=欠推进)。
-#   5. finalize — 错过会话 NO_RUN 补记 (v3_trial_session.py finalize-missed --execute)
-#   6. settle-watch — 结算滑单守卫 (R247, 只读零写): 冷读 v3_trial_evidence.py
+#   6. finalize — 错过会话 NO_RUN 补记 (v3_trial_session.py finalize-missed --execute)
+#   7. settle-watch — 结算滑单守卫 (R247, 只读零写): 冷读 v3_trial_evidence.py
 #                 --json closure 段 (R245 单一实现), 任一臂 OPEN lot
 #                 exit_overdue=true (target <= latest bar, 同日边界即逾期)
 #                 → rc=4 settlement_slipped 计入 FAILS 响亮。结算顺延场景
@@ -63,6 +74,12 @@ ENUM_PY="${V3N_ENUM_PY:-$PY}"
 # python3 (ENUM_PY 同款理由), 证据 CLI 另经 V3N_EVIDENCE_CLI 注入 canned stub。
 SETTLE_PY="${V3N_SETTLE_PY:-$PY}"
 EVIDENCE_CLI="${V3N_EVIDENCE_CLI:-scripts/v3_trial_evidence.py}"
+# settle-preflight consumer 解释器独立注入面 (R248): 生产 = $PY (consumer 纯
+# stdlib); 预演 CLI 另经 V3N_PREFLIGHT_CLI 注入 (默认 R246 预演工具, 生产
+# root 字节级零写自证); 副本落 V3N_PREFLIGHT_SCRATCH (成功即清理)。
+PREFLIGHT_PY="${V3N_PREFLIGHT_PY:-$PY}"
+PREFLIGHT_CLI="${V3N_PREFLIGHT_CLI:-scripts/v3_settlement_preflight.py}"
+PREFLIGHT_SCRATCH="${V3N_PREFLIGHT_SCRATCH:-$REPO/data/tmp/v3_settlement_preflight}"
 TRIAL_CLI="${V3N_TRIAL_CLI:-scripts/v3_trial_session.py}"
 BOOTSTRAP_CLI="${V3N_BOOTSTRAP_CLI:-scripts/v3_trial_bootstrap.py}"
 FETCH="${V3N_FETCH:-scripts/btst_court_fetch.py}"
@@ -295,6 +312,120 @@ if __name__ == "__main__":
 PYEOF
 )
 
+PREFLIGHT_CONSUMER_PY=$(cat <<'PYEOF'
+import json
+import subprocess
+import sys
+from datetime import date
+
+# 结算窗近邻: earliest target_exit_session 距 latest_bar_session 的日历日
+# 上限 (runbook 步 6 「结算日前夜起」的机械投影; 5 日覆盖节假日垫, 距离恰
+# 5 触发, 负距离=滑单顺延夜照常预演提供诊断, 静默跳过只属零义务/超窗)。
+HORIZON_DAYS = 5
+
+
+def _fail(reason):
+    print(reason, file=sys.stderr)
+    raise SystemExit(3)
+
+
+def main():
+    (evidence_cli, preflight_cli, trial_root, trial_id, identity_dir,
+     calendar, bar_source, scratch_root) = sys.argv[1:9]
+    proc = subprocess.run(
+        [sys.executable, evidence_cli,
+         "--trial-root", trial_root,
+         "--trial-id", trial_id,
+         "--calendar", calendar,
+         "--json"],
+        capture_output=True, text=True, timeout=600,
+    )
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        detail = tail[-1][:120] if tail else "rc=%d" % proc.returncode
+        _fail("preflight_evidence_cli_failed:" + detail)
+    try:
+        doc = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        _fail("preflight_json_malformed")
+    if not isinstance(doc, dict) or not isinstance(doc.get("closure"), dict):
+        _fail("preflight_closure_missing")
+    closure = doc["closure"]
+    arms = closure.get("arms")
+    if not isinstance(arms, dict) or not arms:
+        _fail("preflight_closure_arms_missing")
+    targets = []
+    for arm_name, arm in sorted(arms.items()):
+        if not isinstance(arm, dict):
+            _fail("preflight_arm_shape:" + arm_name)
+        arm_lots = arm.get("open_lots")
+        if arm_lots is None:
+            _fail("preflight_open_lots_missing:" + arm_name)
+        if not isinstance(arm_lots, list):
+            _fail("preflight_open_lots_shape:" + arm_name)
+        # open_positions (R245 closure 同源计数) 与 itemized open_lots 背离
+        # = 载荷漂移 — 静默会把有义务世界当 SKIP no_open 假绿 (R247 Op2
+        # 固定审查位的同款镜像)
+        positions = arm.get("open_positions")
+        if positions is not None and positions != len(arm_lots):
+            _fail("preflight_positions_mismatch:" + arm_name)
+        for lot in arm_lots:
+            if not isinstance(lot, dict):
+                _fail("preflight_lot_shape:" + arm_name)
+            target = lot.get("target_exit_session")
+            if not isinstance(target, str):
+                _fail("preflight_lot_fields:" + arm_name)
+            targets.append(target)
+    if not targets:
+        print("PREFLIGHT_SKIP no_open")
+        return 0
+    latest_bar = closure.get("latest_bar_session")
+    if not isinstance(latest_bar, str):
+        # OPEN 在场而 bar 视野未知: imminence 无法诚实判定, fail-closed
+        _fail("preflight_bar_horizon_unknown")
+    try:
+        earliest = min(targets)
+        gap = (date.fromisoformat(earliest)
+               - date.fromisoformat(latest_bar)).days
+    except ValueError:
+        _fail("preflight_date_malformed")
+    if gap > HORIZON_DAYS:
+        print("PREFLIGHT_SKIP not_imminent target=%s bar=%s"
+              % (earliest, latest_bar))
+        return 0
+    rehearsal = subprocess.run(
+        [sys.executable, preflight_cli,
+         "--trial-root", trial_root,
+         "--identity-dir", identity_dir,
+         "--trial-id", trial_id,
+         "--calendar", calendar,
+         "--bar-source", bar_source,
+         "--scratch-root", scratch_root],
+        capture_output=True, text=True, timeout=3600,
+    )
+    if rehearsal.returncode == 4:
+        print("preflight_root_mutated", file=sys.stderr)
+        raise SystemExit(4)
+    if rehearsal.returncode != 0:
+        tail = (rehearsal.stderr or rehearsal.stdout or "").strip().splitlines()
+        detail = tail[-1][:160] if tail else "rc=%d" % rehearsal.returncode
+        _fail("preflight_rehearsal_failed:" + detail)
+    try:
+        report = json.loads(rehearsal.stdout)
+    except json.JSONDecodeError:
+        _fail("preflight_report_malformed")
+    if not isinstance(report, dict) or report.get("ok") is not True:
+        _fail("preflight_report_not_ok")
+    print("PREFLIGHT_OK exit=%s arms=%s"
+          % (report.get("exit_session"), len(report.get("settlements") or [])))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+PYEOF
+)
+
 record() {  # <stage> <rc> <detail>
     mkdir -p "$(dirname "$HISTORY")" 2>/dev/null
     if ! printf '{"date":"%s","stage":"%s","rc":%s,"detail":"%s"}\n' \
@@ -438,7 +569,41 @@ else
     fi
 fi
 
-# ---- 阶段 4: advance 执行窗口推进 (runbook 日度步 4; R223 单窗 + R224 continuation) ----
+# ---- 阶段 4: settle-preflight 结算预演 (R248; runbook 日度驱动步 6 自动化) ----
+# consumer 恰一行契约: rc=0 须恰一行 PREFLIGHT_OK/PREFLIGHT_SKIP (否则形态漂移
+# fail-closed); rc=3 预演失败 / rc=4 预演改动生产 root (工具缺陷, 最响) 计入
+# FAILS; 预演失败不阻断后续 advance (单阶段失败不停链, 宪法 #9 退出义务照常)。
+echo "[$(date '+%F %T')] [v3-nightly] === 阶段 settle-preflight: 结算预演 ==="
+OUT=$("$PREFLIGHT_PY" -c "$PREFLIGHT_CONSUMER_PY" \
+    "$EVIDENCE_CLI" "$PREFLIGHT_CLI" "$TRIAL_ROOT" "$TRIAL_ID" \
+    "$IDENTITY_DIR" "$CALENDAR" "$BAR_SOURCE" "$PREFLIGHT_SCRATCH" 2>&1)
+rc=$?
+printf '%s\n' "$OUT"
+PREF_LINE_COUNT="$(printf '%s\n' "$OUT" | grep -cE '^PREFLIGHT_(OK|SKIP)')"
+case "$rc" in
+    0)
+        DETAIL="$(printf '%s\n' "$OUT" | grep -E '^PREFLIGHT_(OK|SKIP)' | head -1)"
+        if [ "$PREF_LINE_COUNT" -ne 1 ] || [ -z "$DETAIL" ]; then
+            echo "[$(date '+%F %T')] [v3-nightly] settle-preflight 输出形态漂移 (非恰一行 PREFLIGHT*, fail-closed)"
+            record "settle-preflight" 3 "settle_preflight_failed"
+            FAILS=$((FAILS + 1))
+        else
+            record "settle-preflight" 0 "$DETAIL"
+        fi
+        ;;
+    4)
+        echo "[$(date '+%F %T')] [v3-nightly] 结算预演越界: 预演改动生产 root 字节 (preflight 工具缺陷, 请立即人工介入, 勿信该工具直至查明)"
+        record "settle-preflight" 4 "preflight_root_mutated"
+        FAILS=$((FAILS + 1))
+        ;;
+    *)
+        echo "[$(date '+%F %T')] [v3-nightly] settle-preflight 失败 rc=$rc (fail-closed; 真实 advance 照常 — 宪法 #9 退出义务不因预演失败停)"
+        record "settle-preflight" 3 "settle_preflight_failed"
+        FAILS=$((FAILS + 1))
+        ;;
+esac
+
+# ---- 阶段 5: advance 执行窗口推进 (runbook 日度步 4; R223 单窗 + R224 continuation) ----
 # 每夜恰一次 advance: 信号会话 = 枚举器选出的 frontier-owning pair (S*),
 # through = min(A_S*, bar 源最新会话)。F (最新 bar) 在 deepest advanceable
 # pair (S <= min_entry) 视野内 → 该 pair (R223 语义逐字节兼容); F 超出其
@@ -520,7 +685,7 @@ else
     fi
 fi
 
-# ---- 阶段 5: finalize-missed (幂等 NO_RUN 补记) ----
+# ---- 阶段 6: finalize-missed (幂等 NO_RUN 补记) ----
 echo "[$(date '+%F %T')] [v3-nightly] === 阶段 finalize: 错过会话补记 ==="
 OUT=$("$PY" "$TRIAL_CLI" finalize-missed \
     --identity-dir "$IDENTITY_DIR" \
@@ -541,7 +706,7 @@ else
     FAILS=$((FAILS + 1))
 fi
 
-# ---- 阶段 6: settle-watch 结算滑单守卫 (R247; 只读零写, runbook 日度步 7) ----
+# ---- 阶段 7: settle-watch 结算滑单守卫 (R247; 只读零写, runbook 日度步 7) ----
 # consumer 恰一行契约: rc=0 须恰一行 SETTLED/PENDING (否则形态漂移 fail-closed);
 # rc=4 → settlement_slipped 计入 FAILS (响亮, R57 trading_day_no_manifest 同款);
 # 其余 rc → settle_watch_failed fail-closed (证据 CLI 失败/JSON 畸形/closure 缺席)。

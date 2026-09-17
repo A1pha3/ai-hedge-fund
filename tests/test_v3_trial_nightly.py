@@ -1,10 +1,12 @@
 """v3 官方 Trial 夜间运维链组合契约 (R54 Op2 建立, R55 补全 runbook 五步序列;
-R247 增第 6 阶段 settle-watch 结算滑单守卫)。
+R247 增第 6 阶段 settle-watch 结算滑单守卫; R248 增第 4 阶段 settle-preflight
+结算预演)。
 
 runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化:
   fetch (bar 源刷新) → seed (首会话 regime 证据, 与 decide 同门) →
-  decide (今日会话, 窗口 23:00 北京后) → advance (pair 执行窗口推进) →
-  finalize-missed (NO_RUN 补记) → settle-watch (结算滑单守卫, R247)。
+  decide (今日会话, 窗口 23:00 北京后) → settle-preflight (结算预演, R248) →
+  advance (pair 执行窗口推进) → finalize-missed (NO_RUN 补记) →
+  settle-watch (结算滑单守卫, R247)。
 
 R55 补全的两处断层:
 - seed 缺失 → decide execute 在官方栈构造处以 evidence_not_seeded/
@@ -23,6 +25,17 @@ advance 照样 rc=0 ok — 五阶段零报警, 首个真实退出结算 (2026-09
 settlement_slipped 计入 FAILS 响亮; 零 OPEN → SETTLED / OPEN 未到期 →
 PENDING 绿记录留痕; evidence CLI 失败/JSON 畸形/closure 缺席/输出形态
 漂移 → rc=3 fail-closed。滑单谓词零复制, consumer 只消费 JSON。
+
+R248 补全的断层: R246 预演工具 (v3_settlement_preflight.py) 是 runbook 步 6
+「推荐人工」(20:30 后冷态) — 操作员在场假设是结算夜单点; settle-watch 只做
+事后检测, 真实 advance 前零自动预演。settle-preflight 在 decide 后 advance 前
+经 V3N_PREFLIGHT_PY (生产 = $PY) 运行内嵌 consumer: 冷读同一 V3N_EVIDENCE_CLI
+closure 段, OPEN lot 存在且 earliest target_exit_session 距
+latest_bar_session ≤ 5 日历日 → 子进程调 V3N_PREFLIGHT_CLI (默认 R246 工具,
+生产 root 字节级零写自证) 隔离副本全链预演 → PREFLIGHT_OK 单行绿记录;
+零 OPEN / 距离超窗 → PREFLIGHT_SKIP 绿记录; 预演 rc=3 / rc=4 root mutated /
+evidence 失败 / JSON 畸形 / latest_bar 缺席而 OPEN 在场 / 输出形态漂移 →
+FAILS 响亮 fail-closed (预演失败不阻断真实 advance — 宪法 #9 义务照常)。
 
 组合不变式 (hermetic stub 注入, 零网络、零生产 trial root 触碰):
 - 每阶段独立记录 JSONL (v3_nightly_history.jsonl: date/stage/rc/detail);
@@ -63,7 +76,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NIGHTLY = REPO_ROOT / "scripts" / "v3_trial_nightly.sh"
 TIMEOUT_S = 30
 
-STAGES = ("fetch", "seed", "decide", "advance", "finalize", "settle-watch")
+STAGES = ("fetch", "seed", "decide", "settle-preflight", "advance", "finalize",
+          "settle-watch")
 TRIAL_ROOT_REL = "data/v3_trial_root"
 
 
@@ -111,13 +125,20 @@ def _control_stub_py(fake_repo: Path) -> str:
 
 
 def _evidence_stub_py(fake_repo: Path) -> str:
-    """stub 证据 CLI (settle-watch 的 V3N_EVIDENCE_CLI): 消费 V3N_SETTLE_MODE。
+    """stub 证据 CLI (settle-watch/settle-preflight 共用的 V3N_EVIDENCE_CLI):
+    消费 V3N_SETTLE_MODE。
 
     consumer 以 [sys.executable, cli, ...] 调用 → 桩必须是 python 脚本 (生产
     形态 scripts/v3_trial_evidence.py 同为 python 直跑)。
-    - settled (默认)  → 双臂 open_lots=[] → consumer 应打 SETTLED 绿记录
-    - pending         → 双臂 OPEN lot exit_overdue=false (target 2026-09-22)
-    - slipped         → 双臂 OPEN lot exit_overdue=true → consumer exit 4
+    - settled (默认)  → 双臂 open_lots=[] → settle-watch SETTLED 绿 /
+                        settle-preflight SKIP no_open
+    - pending         → 双臂 OPEN lot exit_overdue=false (target 2026-09-22,
+                        latest_bar 2026-09-18 → 距离 4 日历日, 预演窗内)
+    - slipped         → 双臂 OPEN lot exit_overdue=true → settle-watch exit 4
+    - notimminent     → OPEN 在场但 latest_bar 2026-09-01 (距离 21 日) →
+                        settle-preflight SKIP not_imminent
+    - nobar           → OPEN 在场但 latest_bar_session 缺席 → 预演 consumer
+                        fail-closed (bar 视野未知不能诚实判定 imminence)
     - clifail         → rc=2 typed JSON (evidence CLI 自身失败)
     - garbage         → 非 JSON stdout
     - noclosure       → 合法 JSON 但无 closure 段
@@ -145,17 +166,61 @@ if mode == "garbage":
 if mode == "noclosure":
     print(json.dumps({{"status": "ok"}}))
     sys.exit(0)
-if mode in ("pending", "slipped"):
+if mode in ("pending", "slipped", "notimminent", "nobar"):
     lot = {{"security_id": "600162.SH", "target_exit_session": "2026-09-22",
             "exit_overdue": mode == "slipped"}}
-    doc = {{"closure": {{"status": "in_progress", "arms": {{
+    closure = {{"status": "in_progress", "arms": {{
         "champion": {{"open_lots": [lot]}},
-        "challenger": {{"open_lots": [dict(lot)]}}}}}}}}
-    print(json.dumps(doc))
+        "challenger": {{"open_lots": [dict(lot)]}}}}}}
+    if mode == "notimminent":
+        closure["latest_bar_session"] = "2026-09-01"
+    elif mode == "nobar":
+        closure["latest_bar_session"] = None
+    else:
+        closure["latest_bar_session"] = "2026-09-18"
+    print(json.dumps({{"closure": closure}}))
     sys.exit(0)
 print({settled!r})
 '''
     return _write_stub(fake_repo / "evidence_cli_stub", body)
+
+
+def _preflight_stub_py(fake_repo: Path) -> str:
+    """stub 预演 CLI (settle-preflight 的 V3N_PREFLIGHT_CLI): 消费
+    V3N_PREFLIGHT_MODE。consumer 以 [sys.executable, cli, ...] 调用 → 桩必须
+    是 python 脚本 (生产形态 scripts/v3_settlement_preflight.py 同为直跑)。
+    - ok (默认)     → rc=0, JSON {"ok": true, exit_session, settlements 双臂}
+    - fail          → rc=3, JSON {"ok": false, code: stub_rehearsal_failed}
+    - mutate        → rc=4 (production root mutated 形态)
+    - notjson       → rc=0 但 stdout 非 JSON (报告形态漂移)
+    - notok         → rc=0 但 JSON ok=false (报告语义未就绪)
+    每次调用把 argv 记入 preflight_invocations.jsonl (零 --execute 面钉)。
+    """
+    log = fake_repo / "preflight_invocations.jsonl"
+    body = f'''#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open({str(log)!r}, "a") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\\n")
+mode = os.environ.get("V3N_PREFLIGHT_MODE", "ok")
+if mode == "fail":
+    print(json.dumps({{"ok": False, "code": "stub_rehearsal_failed"}}))
+    sys.exit(3)
+if mode == "mutate":
+    sys.exit(4)
+if mode == "notjson":
+    print("not-json-report")
+    sys.exit(0)
+if mode == "notok":
+    print(json.dumps({{"ok": False, "code": "stub_not_ok"}}))
+    sys.exit(0)
+print(json.dumps({{"ok": True, "exit_session": "2026-09-22",
+                   "settlements": [{{"arm": "champion"}},
+                                   {{"arm": "challenger"}}]}}))
+'''
+    return _write_stub(fake_repo / "preflight_cli_stub", body)
 
 
 def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
@@ -168,11 +233,15 @@ def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
         {
             "V3N_REPO": str(fake_repo),
             "V3N_PY": _control_stub_py(fake_repo),
-            # pair 枚举器/settle-watch consumer 走真实解释器 (纯 stdlib 冷读;
-            # 控制 stub 对 -c 只回探活)
+            # pair 枚举器/settle-watch/settle-preflight consumer 走真实解释器
+            # (纯 stdlib 冷读; 控制 stub 对 -c 只回探活)
             "V3N_ENUM_PY": sys.executable,
             "V3N_SETTLE_PY": sys.executable,
             "V3N_EVIDENCE_CLI": _evidence_stub_py(fake_repo),
+            "V3N_PREFLIGHT_PY": sys.executable,
+            "V3N_PREFLIGHT_CLI": _preflight_stub_py(fake_repo),
+            "V3N_PREFLIGHT_SCRATCH": str(fake_repo / "data" / "tmp"
+                                         / "v3_settlement_preflight"),
             "V3N_TRIAL_CLI": str(fake_repo / "trial_cli_dummy"),
             "V3N_BOOTSTRAP_CLI": str(fake_repo / "bootstrap_cli_dummy"),
             "V3N_REPORTS_DIR": str(fake_repo / "data" / "reports"),
@@ -200,6 +269,13 @@ def _history(fake_repo: Path) -> list[dict]:
 
 def _invocations(fake_repo: Path) -> list[str]:
     path = fake_repo / "stub_invocations.jsonl"
+    if not path.exists():
+        return []
+    return path.read_text().splitlines()
+
+
+def _preflight_invocations(fake_repo: Path) -> list[str]:
+    path = fake_repo / "preflight_invocations.jsonl"
     if not path.exists():
         return []
     return path.read_text().splitlines()
@@ -307,7 +383,7 @@ def test_all_stages_recorded_in_order_when_gate_open_and_manifest_present(fake_r
     records = _history(fake_repo)
     assert [r["stage"] for r in records] == list(STAGES)
     assert all(r["rc"] == 0 for r in records)
-    advance = records[3]
+    advance = records[4]
     assert advance["detail"] == "skipped_no_pairs"
 
 
@@ -970,15 +1046,21 @@ def test_settle_watch_invokes_evidence_cli_readonly_after_finalize(fake_repo: Pa
     assert proc.returncode == 0, proc.stdout + proc.stderr
     log_path = fake_repo / "evidence_invocations.jsonl"
     lines = log_path.read_text().splitlines()
-    assert len(lines) == 1
-    # 只读: 无 --execute (settle-watch 永不驱动结算, 只读数报警)
-    assert "--execute" not in lines[0]
-    assert "--json" in lines[0]
-    assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL}" in lines[0]
-    assert "--trial-id trial-btst-regime-r1" in lines[0]
-    # 顺序: settle-watch 在 finalize 之后 (链尾)
+    # R248 起每夜恰两次冷读: settle-preflight (advance 前) + settle-watch (链尾)
+    assert len(lines) == 2
+    for line in lines:
+        # 只读: 无 --execute (两个 consumer 永不驱动结算, 只读数报警/预演)
+        assert "--execute" not in line
+        assert "--json" in line
+        assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL}" in line
+        assert "--trial-id trial-btst-regime-r1" in line
+    # 顺序: settle-preflight 在 advance 之前 (预防), settle-watch 在链尾
     records = _history(fake_repo)
-    assert [r["stage"] for r in records][-2:] == ["finalize", "settle-watch"]
+    assert [r["stage"] for r in records][-3:] == ["advance", "finalize",
+                                                  "settle-watch"]
+    assert records.index(next(r for r in records
+                              if r["stage"] == "settle-preflight")) \
+        < records.index(next(r for r in records if r["stage"] == "advance"))
 
 
 # ---- settle-watch consumer 直测 (真实逻辑, 不经 sh; R247) ----
@@ -1115,6 +1197,272 @@ def test_settle_watch_multi_line_output_is_fail_closed(fake_repo: Path) -> None:
     assert records[-1]["stage"] == "settle-watch"
     assert records[-1]["rc"] == 3
     assert records[-1]["detail"] == "settle_watch_failed"
+
+
+# ---- R248: settle-preflight 结算预演 (decide 后 advance 前; 预防 + 留痕) ----
+
+def test_settle_preflight_skips_green_when_no_open_lots(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    records = _history(fake_repo)
+    stage = next(r for r in records if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 0
+    assert stage["detail"] == "PREFLIGHT_SKIP no_open"
+    # 零 OPEN 时预演 CLI 绝不调用 (副本复制是有成本副作用, 无义务不预演)
+    assert _preflight_invocations(fake_repo) == []
+
+
+def test_settle_preflight_skips_when_target_beyond_horizon(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "notimminent"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 0
+    assert stage["detail"] == ("PREFLIGHT_SKIP not_imminent "
+                               "target=2026-09-22 bar=2026-09-01")
+    assert _preflight_invocations(fake_repo) == []
+
+
+def test_settle_preflight_runs_rehearsal_when_imminent(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "pending"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 0
+    assert stage["detail"] == "PREFLIGHT_OK exit=2026-09-22 arms=2"
+    calls = _preflight_invocations(fake_repo)
+    assert len(calls) == 1
+    line = f" {calls[0]} "
+    # 预演面: 生产 root 字节级零写由工具自身守卫 (rc=4), 调用方供 canonical 绝对路径
+    assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL} " in line
+    assert "--identity-dir" in line
+    assert "--trial-id trial-btst-regime-r1" in line
+    assert "--calendar" in line
+    assert "--bar-source" in line
+    assert f"--scratch-root {fake_repo}/data/tmp/v3_settlement_preflight" in line
+    # 预演工具无 --execute 面 (R246 契约): 调用方也不得注入
+    assert "--execute" not in calls[0]
+
+
+def test_settle_preflight_rehearsal_failure_loud_advance_continues(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "pending",
+                                   "V3N_PREFLIGHT_MODE": "fail"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    stage = next(r for r in records if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 3
+    assert stage["detail"] == "settle_preflight_failed"
+    # 宪法 #9: 退出义务不因预演失败停 — advance 照常运行且在预演之后
+    advance = next(r for r in records if r["stage"] == "advance")
+    assert advance["rc"] == 0
+    assert records.index(stage) < records.index(advance)
+
+
+def test_settle_preflight_root_mutation_is_loudest(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "pending",
+                                   "V3N_PREFLIGHT_MODE": "mutate"})
+    assert proc.returncode >= 1
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 4
+    assert stage["detail"] == "preflight_root_mutated"
+    assert "生产 root" in proc.stdout
+
+
+def test_settle_preflight_evidence_failure_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "clifail"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    stage = next(r for r in records if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 3
+    assert stage["detail"] == "settle_preflight_failed"
+    assert _preflight_invocations(fake_repo) == []
+
+
+def test_settle_preflight_missing_bar_horizon_is_fail_closed(fake_repo: Path) -> None:
+    # OPEN 在场而 latest_bar_session 缺席 = 视野未知, 不能诚实判定 imminence
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "nobar"})
+    assert proc.returncode >= 1
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 3
+    assert stage["detail"] == "settle_preflight_failed"
+    assert _preflight_invocations(fake_repo) == []
+
+
+def test_settle_preflight_report_not_ok_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_SETTLE_MODE": "pending",
+                                   "V3N_PREFLIGHT_MODE": "notok"})
+    assert proc.returncode >= 1
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 3
+    assert stage["detail"] == "settle_preflight_failed"
+
+
+def test_settle_preflight_multi_line_output_is_fail_closed(fake_repo: Path) -> None:
+    # sh 级恰一行契约 (grep -cE '^PREFLIGHT_(OK|SKIP)' -ne 1 → fail-closed) 的
+    # 触发世界 — consumer 自身恒单行, 唯一可达通路 = V3N_PREFLIGHT_PY 注入
+    # rogue consumer 打两行 rc=0 输出 (R247 Op2 rogue settle 同构)
+    rogue = _write_stub(
+        fake_repo / "rogue_preflight_py",
+        '#!/bin/bash\nprintf "PREFLIGHT_SKIP no_open\\n'
+        'PREFLIGHT_SKIP no_open\\n"\nexit 0\n',
+    )
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_PREFLIGHT_PY": rogue})
+    assert proc.returncode >= 1
+    stage = next(r for r in _history(fake_repo)
+                 if r["stage"] == "settle-preflight")
+    assert stage["rc"] == 3
+    assert stage["detail"] == "settle_preflight_failed"
+
+
+# ---- settle-preflight consumer 直测 (真实逻辑, 不经 sh; R248) ----
+
+def _preflight_consumer_source() -> str:
+    text = NIGHTLY.read_text()
+    marker = "PREFLIGHT_CONSUMER_PY=$(cat <<'PYEOF'"
+    start = text.index(marker) + len(marker)
+    begin = text.index("\n", start) + 1
+    end = text.index("\nPYEOF", begin)
+    return text[begin:end]
+
+
+def _run_preflight_consumer(
+    tmp_path: Path, evidence_body: str,
+    preflight_body: str | None = None,
+) -> tuple[subprocess.CompletedProcess, list[str]]:
+    cli = tmp_path / "evidence_stub"
+    cli.write_text(evidence_body)
+    cli.chmod(0o755)
+    pf = tmp_path / "preflight_stub"
+    if preflight_body is None:
+        log = tmp_path / "preflight_calls.jsonl"
+        preflight_body = (
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            f"open({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "print(json.dumps({'ok': True, 'exit_session': '2026-09-22', "
+            "'settlements': [{}, {}]}))\n"
+        )
+    pf.write_text(preflight_body)
+    pf.chmod(0o755)
+    log = tmp_path / "preflight_calls.jsonl"
+    # 同 tmp_path 多次调用时日志不跨运行累积 (每运行独立计数)
+    log.unlink(missing_ok=True)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir(exist_ok=True)
+    proc = subprocess.run(
+        [sys.executable, "-c", _preflight_consumer_source(), str(cli),
+         str(pf), str(tmp_path / "trial-root"), "trial-x",
+         str(tmp_path / "identity"), str(tmp_path / "cal.json"),
+         str(tmp_path / "bars"), str(scratch)],
+        capture_output=True, text=True, timeout=TIMEOUT_S,
+    )
+    calls = []
+    if log.exists():
+        calls = log.read_text().splitlines()
+    return proc, calls
+
+
+def _preflight_doc(target: str, latest_bar: str | None) -> dict:
+    lot = {"security_id": "600162.SH", "target_exit_session": target,
+           "exit_overdue": False}
+    closure = {"status": "in_progress", "arms": {
+        "champion": {"open_lots": [lot]},
+        "challenger": {"open_lots": [dict(lot)]}}}
+    if latest_bar is not None:
+        closure["latest_bar_session"] = latest_bar
+    return {"closure": closure}
+
+
+def test_preflight_consumer_horizon_boundary_and_skip(tmp_path: Path) -> None:
+    def body(doc: dict) -> str:
+        return _canned_evidence_body(doc)
+
+    # 距离恰 5 日历日 (窗内边界) → 预演调用
+    proc, calls = _run_preflight_consumer(
+        tmp_path, body(_preflight_doc("2026-09-22", "2026-09-17")))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == "PREFLIGHT_OK exit=2026-09-22 arms=2\n"
+    assert len(calls) == 1
+    # 距离 6 日 (窗外) → SKIP 且零调用
+    proc, calls = _run_preflight_consumer(
+        tmp_path, body(_preflight_doc("2026-09-22", "2026-09-16")))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == ("PREFLIGHT_SKIP not_imminent "
+                           "target=2026-09-22 bar=2026-09-16\n")
+    assert calls == []
+
+
+def test_preflight_consumer_overdue_gap_still_rehearses(tmp_path: Path) -> None:
+    # 滑单顺延夜 (target < latest bar, 负距离): settle-watch 负责响亮, 预演
+    # 照常运行提供诊断读数 — 绝不因负距离静默跳过
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(_preflight_doc("2026-09-22",
+                                                       "2026-09-23")))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout == "PREFLIGHT_OK exit=2026-09-22 arms=2\n"
+    assert len(calls) == 1
+
+
+def test_preflight_consumer_fail_closed_shapes(tmp_path: Path) -> None:
+    # 零 OPEN → SKIP no_open 零调用
+    settled = {"closure": {"status": "complete", "arms": {
+        "champion": {"open_lots": []}, "challenger": {"open_lots": []}}}}
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(settled))
+    assert (proc.returncode, proc.stdout) == (0, "PREFLIGHT_SKIP no_open\n")
+    assert calls == []
+    # OPEN 在场而 latest_bar 缺席 → bar_horizon_unknown fail-closed
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(_preflight_doc("2026-09-22", None)))
+    assert proc.returncode == 3
+    assert "bar_horizon_unknown" in proc.stderr
+    assert calls == []
+    # target 字段非字符串 → lot_fields fail-closed
+    drift = {"closure": {"status": "in_progress", "latest_bar_session":
+                         "2026-09-18", "arms": {"champion": {"open_lots": [
+                             {"security_id": "600162.SH",
+                              "target_exit_session": 20260922}]}}}}
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(drift))
+    assert proc.returncode == 3
+    assert "lot_fields" in proc.stderr
+    # 预演 CLI rc=4 (root mutated) 原样透传
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(_preflight_doc("2026-09-22",
+                                                       "2026-09-18")),
+        preflight_body="#!/usr/bin/env python3\nimport sys\nsys.exit(4)\n")
+    assert proc.returncode == 4
+    assert "preflight_root_mutated" in proc.stderr
+    # 预演 rc=0 但报告非 JSON → report_malformed fail-closed
+    proc, calls = _run_preflight_consumer(
+        tmp_path, _canned_evidence_body(_preflight_doc("2026-09-22",
+                                                       "2026-09-18")),
+        preflight_body="#!/usr/bin/env python3\nprint('garbage')\n")
+    assert proc.returncode == 3
+    assert "report_malformed" in proc.stderr
+    # open_positions 与 itemized open_lots 背离 (R247 Op2 固定审查位镜像)
+    mismatch = ('{"closure": {"status": "in_progress", '
+                '"latest_bar_session": "2026-09-18", "arms": {"champion": '
+                '{"open_positions": 2, "open_lots": [{"security_id": '
+                '"600162.SH", "target_exit_session": "2026-09-22", '
+                '"exit_overdue": false}]}, "challenger": '
+                '{"open_positions": 0, "open_lots": []}}}}')
+    proc, calls = _run_preflight_consumer(
+        tmp_path, "#!/usr/bin/env python3\nprint('" + mismatch + "')\n")
+    assert proc.returncode == 3
+    assert "positions_mismatch" in proc.stderr
+    assert calls == []
 
 
 def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:

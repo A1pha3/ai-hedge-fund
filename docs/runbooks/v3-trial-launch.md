@@ -217,18 +217,25 @@ uv run python scripts/v3_trial_session.py finalize-missed \
      由验证式门 + 种子持仓收口——不可证明已终结的入场行仍恒拒，不要回退
      到逐对形状）
   5. 错过会话一律 `finalize-missed` 补 NO_RUN，绝不回头补 decide
-  6. **退出结算日前夜起（首个 OPEN lot 的 `target_exit_session` 当日及之前，
-     推荐 20:30 后冷态）运行一次 `v3_settlement_preflight.py` 预演**（R246）：
+  6. （自动化，R248 起；人工运行保留为即时诊断/失败副本分析）夜链第 4 阶段
+     `settle-preflight` 结算预演：decide 后 advance 前，冷读
+     `v3_trial_evidence.py --json` closure 段，OPEN lot 存在且 earliest
+     `target_exit_session` 距 `latest_bar_session` ≤ 5 日历日 → 自动调用
+     `v3_settlement_preflight.py`（R246）在隔离副本上以官方 advance CLI 预演
+     整条退出结算链（bar 源=真实源，缺失会话 bar 以最新真实快照合成平价链，
+     只写 `data/tmp/v3_settlement_preflight` 副本目录，成功即清理）。历史记录：
+     `PREFLIGHT_OK`（结算链就绪，双臂 settlements 对称读数见工具 JSON）/
+     `PREFLIGHT_SKIP no_open|not_imminent`（绿，无义务或超出结算窗）；
+     预演 rc=3 / rc=4（预演改动生产 root 字节=工具缺陷，最响）/ evidence 失败
+     / 形态漂移 → 计入链失败数响亮，**不阻断真实 advance**（宪法 #9 退出义务
+     照常）。生产 root 与 identity 目录字节级零写（rc=4 即工具自身越界）；
+     rc=3 预演失败副本保留于 scratch 供诊断。人工即时诊断仍可直跑：
      `uv run python scripts/v3_settlement_preflight.py --trial-root
      data/v3_trial_root --identity-dir data/v3_governance_identity
      --trial-id trial-btst-regime-r1 --calendar data/reports/trade_calendar.json
-     --bar-source data/research/btst_court/raw/daily`——生产 root 与 identity
-     目录字节级零写（树 digest 自证，rc=4 即工具自身越界），在隔离副本上
-     以官方 advance CLI 预演整条退出结算链（缺失会话 bar 以最新真实快照
-     合成平价链，只写排练目录），报告 settlements 双臂对称读数；rc=2 typed
-     拒绝 / rc=3 预演失败（副本保留供诊断）/ rc=0 结算链就绪。结算日晚间
-     照常走步骤 4（夜链 advance），真实结算以此为准——预演不构成权限。
-  7. （自动化，无人工步骤）夜链第 6 阶段 `settle-watch` 结算滑单守卫（R247）：
+     --bar-source data/research/btst_court/raw/daily`。结算日晚间照常走步骤 4
+     （夜链 advance），真实结算以此为准——预演（自动或人工）不构成权限。
+  7. （自动化，无人工步骤）夜链第 7 阶段 `settle-watch` 结算滑单守卫（R247）：
      finalize 后冷读 `v3_trial_evidence.py --json` closure 段，任一臂 OPEN lot
      `exit_overdue=true`（`target_exit_session <= 最新 bar`，同日边界即逾期）
      → 历史记录 rc=4 `settlement_slipped` 计入链失败数——结算顺延（一字板/
