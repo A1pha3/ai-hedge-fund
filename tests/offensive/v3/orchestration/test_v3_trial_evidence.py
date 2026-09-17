@@ -1014,6 +1014,20 @@ def _settled_world(
 
 
 class TestSettlementReadout:
+    """结算事后核对面钉族 (R244 Op1, 对抗收口 R244 Op2)。
+
+    provenance: 9 变异探针隔离 worktree 实跑 9/9 TEETH 零 SURVIVOR
+    (基线 41 先绿; R240-R243 探针纪律)。杀伤面: S1 接线摘除→settlements
+    族 7 钉; S2 平仓事件判定摘除→multiple_exit_fills typed 族 7 钉;
+    S3 费用关联摘除→读数/渲染 2 钉; S4 歧义检测摘除→ambiguous 钉恰正中;
+    S5 顺延恒 None→顺延钉恰正中; S6 对称恒 ok→asymmetric 钉恰正中;
+    S7 proceeds 错侧 (CREDIT→DEBIT)→shape typed + 金额族 5 钉; S8 渲染
+    摘除→2 钉; S9 none_yet 短路摘除→OPEN 世界钉恰正中。探针构造过程
+    如实入册: S5/S7 首版为 `None or X`/`0 or X` 无操作恒等 (等价变异,
+    与 R242 M7 同族教训), 补跑真变异 S5/S7 后恰正中。已知限界: zero-write
+    钉实现前 vacuous-pass (纯读路径无致写面), 只在实现后承重。
+    """
+
     def test_none_yet_when_all_open(self, tmp_path) -> None:
         root = _preflight_world(tmp_path)
         payload = collect_evidence(root, TRIAL_ID, calendar_dates=_PREFLIGHT_CAL)
