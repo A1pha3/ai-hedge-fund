@@ -1131,3 +1131,261 @@ class TestSettlementReadout:
         assert "结算 [champion]: 600162.SH ×300 → 退出 2026-09-13" in out
         assert "已实现净额 proxy 5948 分" in out
         assert "退出预检" in out
+
+
+# ---------------------------------------------------------------------------
+# closure (R245 Op1): 完局判定与结案读数面
+#
+# 完局谓词 = mechanical: 全部 enrolled 会话 terminal (双臂 decision 行覆盖
+# 或 spine 最新 revision NO_RUN) + 双臂零 OPEN lot + 窗口 elapsed (最新
+# bar 会话 >= 最晚 assessment 会话)。blocked = 真实分歧 (undecided 会话
+# assessment <= 最新 bar, 或 OPEN lot target_exit_session <= 最新 bar)。
+# spine 缺库 = typed skip (R37 缺库=合法启动形态); schema 漂移 propagate
+# (P2-1: 只吞 store_missing)。零写纪律同零写族既有钉。
+# ---------------------------------------------------------------------------
+
+_CLOSURE_ENROLLED = [
+    ("2026-09-01", "2026-09-14"),
+    ("2026-09-02", "2026-09-15"),
+    ("2026-09-03", "2026-09-16"),
+    ("2026-09-04", "2026-09-17"),
+    ("2026-09-05", "2026-09-18"),
+]
+
+
+def _make_spine(root: Path, enrolled=_CLOSURE_ENROLLED, revisions=(), program=PROGRAM):
+    """spine 两表镜像 read_spine 必需列; 缺库形态由不调用本 helper 构造。"""
+    path = root / "spine.sqlite3"
+    conn = sqlite3.connect(path)
+    conn.execute(
+        "CREATE TABLE expected_sessions ("
+        "research_program_id TEXT, signal_session TEXT,"
+        " assessment_date TEXT, enrolled_at TEXT)"
+    )
+    for session, assessment in enrolled:
+        conn.execute(
+            "INSERT INTO expected_sessions VALUES (?,?,?,?)",
+            (program, session, assessment, "2026-08-28T00:00:00Z"),
+        )
+    conn.execute(
+        "CREATE TABLE session_status_revisions ("
+        "signal_session TEXT, revision INTEGER, status TEXT, recorded_at TEXT)"
+    )
+    for session, revision, status in revisions:
+        conn.execute(
+            "INSERT INTO session_status_revisions VALUES (?,?,?,?)",
+            (session, revision, status, "2026-08-28T00:00:01Z"),
+        )
+    conn.commit()
+    conn.close()
+
+
+def _world_closure(
+    tmp_path: Path,
+    *,
+    decided=("2026-09-01", "2026-09-02", "2026-09-03"),
+    no_run=("2026-09-05",),
+    run_exit="2026-09-17",
+    drop_challenger_session=None,
+    revisions=(),
+    enrolled=_CLOSURE_ENROLLED,
+    bars=("2026-09-03", "2026-09-04"),
+    champion_positions=None,
+    challenger_positions=None,
+) -> Path:
+    """closure 基准世界: 3 decided 双臂 + 1 NO_RUN + 1 undecided; 双臂
+    600162.SH OPEN (exit 由 run_exit 驱动)。"""
+    root = _world(tmp_path)
+    (root / "decisions.sqlite3").unlink()
+    rows = []
+    for session in decided:
+        if session == "2026-09-03":
+            shape = _run_decision(session, "600162.SH", run_exit)
+        else:
+            shape = NO_TRADE
+        rows.append((session, "CHAMPION", shape))
+        if not (drop_challenger_session == session):
+            rows.append((session, "CHALLENGER", shape))
+    _make_decisions(root, rows)
+    _make_spine(
+        root,
+        enrolled=enrolled,
+        revisions=(
+            *((("2026-09-05", 1, "NO_RUN"),) if no_run else ()),
+            *revisions,
+        ),
+    )
+    (root / "bars-evidence.sqlite3").unlink()
+    _make_bars(root, bars)
+    if champion_positions is not None:
+        conn = sqlite3.connect(root / "arms" / "champion" / "capital.sqlite3")
+        conn.execute("DELETE FROM positions")
+        for lineage, security, state in champion_positions:
+            conn.execute(
+                "INSERT INTO positions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lineage, lineage + "-lot", security, state, 300, 300, 0, 165000,
+                 "btst", PROGRAM, "eline-t1", "stage-t1", "e1", "e1",
+                 "2026-09-09T07:00:00+00:00"),
+            )
+        conn.commit()
+        conn.close()
+    if challenger_positions is not None:
+        conn = sqlite3.connect(root / "arms" / "challenger" / "capital.sqlite3")
+        conn.execute("DELETE FROM positions")
+        for lineage, security, state in challenger_positions:
+            conn.execute(
+                "INSERT INTO positions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (lineage, lineage + "-lot", security, state, 300, 300, 0, 165000,
+                 "btst", PROGRAM, "eline-t1", "stage-t1", "e1", "e1",
+                 "2026-09-09T07:00:00+00:00"),
+            )
+        conn.commit()
+        conn.close()
+    return root
+
+
+class TestClosure:
+    """closure 段钉族 (R245 Op1)。"""
+
+    def test_closure_in_progress_baseline(self, tmp_path) -> None:
+        root = _world_closure(tmp_path)
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "in_progress"
+        assert closure["window_elapsed"] is False
+        assert closure["latest_bar_session"] == "2026-09-04"
+        assert closure["last_assessment_session"] == "2026-09-18"
+        assert closure["counts"] == {
+            "enrolled": 5, "decided": 3, "no_run_terminal": 1, "undecided": 1,
+        }
+        assert closure["undecided_sessions"] == [{
+            "signal_session": "2026-09-04",
+            "assessment_date": "2026-09-17",
+            "past_due": False,
+            "spine_status": None,
+        }]
+        for arm in ("champion", "challenger"):
+            state = closure["arms"][arm]
+            assert state["open_positions"] == 1
+            lot = state["open_lots"][0]
+            assert lot["security_id"] == "600162.SH"
+            assert lot["settled_quantity_units"] == 300
+            assert lot["target_exit_session"] == "2026-09-17"
+            assert lot["exit_overdue"] is False
+
+    def test_closure_complete_all_terminal_window_elapsed(self, tmp_path) -> None:
+        root = _world_closure(
+            tmp_path,
+            decided=("2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05"),
+            bars=("2026-09-04", "2026-09-18"),
+            champion_positions=[("lot-closed-1", "600162.SH", "CLOSED")],
+            challenger_positions=[("lot-closed-2", "600162.SH", "CLOSED")],
+        )
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "complete"
+        assert closure["window_elapsed"] is True
+        assert closure["counts"]["undecided"] == 0
+        for arm in ("champion", "challenger"):
+            assert closure["arms"][arm]["open_positions"] == 0
+
+    def test_closure_blocked_undecided_past_due(self, tmp_path) -> None:
+        root = _world_closure(tmp_path, bars=("2026-09-03", "2026-09-17"))
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "blocked"
+        entry = closure["undecided_sessions"][0]
+        assert entry["signal_session"] == "2026-09-04"
+        assert entry["past_due"] is True
+
+    def test_closure_blocked_exit_overdue(self, tmp_path) -> None:
+        root = _world_closure(tmp_path, run_exit="2026-09-03")
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["status"] == "blocked"
+        for arm in ("champion", "challenger"):
+            assert closure["arms"][arm]["open_lots"][0]["exit_overdue"] is True
+
+    def test_closure_spine_unavailable_typed_skip(self, tmp_path) -> None:
+        root = _world(tmp_path)
+        payload = collect_evidence(root, TRIAL_ID)
+        assert payload["closure"]["status"] == "spine_unavailable"
+        assert "note" in payload["closure"]
+        assert payload["settlements"] is not None
+
+    def test_closure_non_finalize_spine_status_stays_undecided(self, tmp_path) -> None:
+        root = _world_closure(
+            tmp_path, revisions=(("2026-09-04", 1, "NO_SIGNAL"),)
+        )
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["counts"]["undecided"] == 1
+        assert closure["undecided_sessions"][0]["spine_status"] == "NO_SIGNAL"
+        assert closure["status"] == "in_progress"
+
+    def test_closure_foreign_program_rows_ignored(self, tmp_path) -> None:
+        root = _world_closure(tmp_path)
+        conn = sqlite3.connect(root / "spine.sqlite3")
+        conn.execute(
+            "INSERT INTO expected_sessions VALUES (?,?,?,?)",
+            ("research.other", "2026-09-30", "2026-10-20", "2026-08-28T00:00:00Z"),
+        )
+        conn.commit()
+        conn.close()
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["counts"]["enrolled"] == 5
+        assert closure["research_program_id"] == PROGRAM
+        assert all(
+            e["signal_session"] != "2026-09-30"
+            for e in closure["undecided_sessions"]
+        )
+
+    def test_closure_partial_arm_rows_not_decided(self, tmp_path) -> None:
+        root = _world_closure(tmp_path, drop_challenger_session="2026-09-03")
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["counts"]["decided"] == 2
+        sessions = {e["signal_session"] for e in closure["undecided_sessions"]}
+        assert "2026-09-03" in sessions
+
+    def test_closure_window_elapsed_requires_last_assessment_bar(self, tmp_path) -> None:
+        root = _world_closure(
+            tmp_path,
+            decided=("2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04", "2026-09-05"),
+            bars=("2026-09-04", "2026-09-17"),
+            champion_positions=[("lot-closed-1", "600162.SH", "CLOSED")],
+            challenger_positions=[("lot-closed-2", "600162.SH", "CLOSED")],
+        )
+        closure = collect_evidence(root, TRIAL_ID)["closure"]
+        assert closure["window_elapsed"] is False
+        assert closure["status"] == "in_progress"
+
+    def test_closure_zero_write(self, tmp_path) -> None:
+        root = _world_closure(tmp_path)
+
+        def tree_digest() -> dict[str, str]:
+            out: dict[str, str] = {}
+            for path in sorted(root.rglob("*")):
+                if path.is_file():
+                    out[str(path.relative_to(root))] = hashlib.sha256(
+                        path.read_bytes()
+                    ).hexdigest()
+            return out
+
+        before = tree_digest()
+        collect_evidence(root, TRIAL_ID)
+        assert tree_digest() == before
+
+    def test_closure_spine_schema_drift_propagates(self, tmp_path) -> None:
+        root = _world_closure(tmp_path)
+        path = root / "spine.sqlite3"
+        conn = sqlite3.connect(path)
+        conn.execute("DROP TABLE session_status_revisions")
+        conn.commit()
+        conn.close()
+        with pytest.raises(TrialEvidenceError) as excinfo:
+            collect_evidence(root, TRIAL_ID)
+        assert excinfo.value.code == "schema_drift"
+
+    def test_closure_render_human_section(self, tmp_path) -> None:
+        root = _world_closure(tmp_path)
+        payload = collect_evidence(root, TRIAL_ID)
+        out = render_human(payload)
+        assert "完局" in out
+        assert "in_progress" in out
+        out_json = render_json(payload)
+        assert '"closure"' in out_json

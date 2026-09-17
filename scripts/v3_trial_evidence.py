@@ -75,6 +75,7 @@ from src.screening.offensive.v3.evidence.trading_schedule import (  # noqa: E402
 from scripts.v3_trial_operational_audit import (  # noqa: E402
     TrialAuditError,
     read_bar_sessions,
+    read_spine,
 )
 
 TRIAL_DB = "governance.sqlite3"
@@ -714,6 +715,165 @@ def _preflight_symmetry(arm_results: Mapping[str, Mapping[str, Any]]) -> dict[st
     }
 
 
+# ---------------------------------------------------------------------------
+# closure (R245 Op1): 完局判定与结案读数面
+#
+# 完局谓词 mechanical: 全部 enrolled 会话 terminal (双臂 decision 行覆盖
+# = decided, 或 spine 最新 revision = NO_RUN = finalize 终态) + 双臂零
+# OPEN lot + 窗口 elapsed (最新 bar 会话 >= 最晚 assessment 会话)。
+# blocked = 真实分歧 (undecided 会话 assessment <= 最新 bar, 或 OPEN lot
+# target_exit_session <= 最新 bar); 其余 = in_progress。语义分工: 覆盖
+# 矩阵/核销面归 operational_audit, 成交/费用事实归 settlements, 本段只
+# 回答一个问题——trial 前向窗口是否已完整收口, 还差什么。
+# ---------------------------------------------------------------------------
+
+#: finalize 终态 (R41: 错过会话唯一官方出口是 finalize-missed 补 NO_RUN;
+#: RUN/BLOCKED/NO_SIGNAL 等其余 revision 状态当前生产零写入方, 出现即
+#: 如实披露 spine_status 且不冒充终态)。
+_SPINE_TERMINAL_STATUS = "NO_RUN"
+
+
+def _arm_open_lots(
+    root: Path,
+    arm: str,
+    run_rows: Sequence[Mapping[str, Any]],
+    latest_bar: str | None,
+) -> dict[str, Any]:
+    """OPEN lot 逐项披露 + 退出逾期判定 (target_exit_session <= 最新 bar)。"""
+    positions = _read_positions(root, arm)
+    exit_by_security: dict[str, str] = {}
+    for row in run_rows:
+        if str(row["arm"]) != str(arm).upper():
+            continue
+        for line in row["decision"].get("counterfactual_lines") or []:
+            security = line.get("security_id")
+            exit_session = line.get("target_exit_session")
+            if security is not None and exit_session is not None:
+                exit_by_security.setdefault(str(security), str(exit_session))
+    lots = []
+    for position in positions["OPEN"]:
+        target = exit_by_security.get(str(position["security_id"]))
+        lots.append(
+            {
+                "security_id": position["security_id"],
+                "settled_quantity_units": position.get("settled_quantity_units"),
+                "target_exit_session": target,
+                "exit_overdue": bool(
+                    target is not None
+                    and latest_bar is not None
+                    and target <= latest_bar
+                ),
+            }
+        )
+    return {"open_positions": len(positions["OPEN"]), "open_lots": lots}
+
+
+def build_trial_closure(
+    root: Path,
+    trial_id: str,
+    arms: Sequence[str],
+    decisions: Sequence[Mapping[str, Any]],
+    run_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """closure payload 段; spine 缺库 = typed skip (additive 形状守卫)。"""
+    try:
+        enrolled, revisions = read_spine(root)
+    except TrialAuditError as exc:
+        if exc.code == "store_missing":
+            return {
+                "status": "spine_unavailable",
+                "note": (
+                    "spine 报名面缺失 (启动未完成形态) — 完局判定跳过;"
+                    " 既有读数形状不变 (additive key, 消费面 fail-open)"
+                ),
+            }
+        raise TrialEvidenceError(exc.code, exc.details) from exc
+    facts = load_governance_facts(root, trial_id)
+    program = facts["trial"].get("research_program_id")
+    enrolled = [s for s in enrolled if s.research_program_id == program]
+
+    decided_by_session: dict[str, set[str]] = {}
+    for row in decisions:
+        decided_by_session.setdefault(row["signal_session"], set()).add(
+            str(row["arm"]).upper()
+        )
+    arm_keys = {str(arm).upper() for arm in arms}
+    latest_revision: dict[str, tuple[int, str]] = {}
+    for rev in revisions:
+        prior = latest_revision.get(rev.signal_session)
+        if prior is None or rev.revision > prior[0]:
+            latest_revision[rev.signal_session] = (rev.revision, rev.status)
+
+    undecided: list[dict[str, Any]] = []
+    decided_count = 0
+    no_run_count = 0
+    for row in enrolled:
+        session = row.signal_session
+        if arm_keys and arm_keys <= decided_by_session.get(session, set()):
+            decided_count += 1
+            continue
+        status_pair = latest_revision.get(session)
+        status = status_pair[1] if status_pair else None
+        if status == _SPINE_TERMINAL_STATUS:
+            no_run_count += 1
+            continue
+        undecided.append(
+            {
+                "signal_session": session,
+                "assessment_date": row.assessment_date,
+                "past_due": False,
+                "spine_status": status,
+            }
+        )
+
+    bars = read_bar_sessions(root)
+    latest_bar = max(bars) if bars else None
+    last_assessment = (
+        max(row.assessment_date for row in enrolled) if enrolled else None
+    )
+    window_elapsed = bool(
+        latest_bar is not None
+        and last_assessment is not None
+        and latest_bar >= last_assessment
+    )
+    for entry in undecided:
+        entry["past_due"] = bool(
+            latest_bar is not None and entry["assessment_date"] <= latest_bar
+        )
+
+    arm_states = {
+        arm: _arm_open_lots(root, arm, run_rows, latest_bar) for arm in arms
+    }
+    undecided_past_due = [e for e in undecided if e["past_due"]]
+    exit_overdue = any(
+        lot["exit_overdue"]
+        for state in arm_states.values()
+        for lot in state["open_lots"]
+    )
+    all_closed = all(state["open_positions"] == 0 for state in arm_states.values())
+    if undecided_past_due or exit_overdue:
+        status = "blocked"
+    elif not undecided and all_closed and window_elapsed:
+        status = "complete"
+    else:
+        status = "in_progress"
+    return {
+        "status": status,
+        "research_program_id": program,
+        "last_assessment_session": last_assessment,
+        "latest_bar_session": latest_bar,
+        "window_elapsed": window_elapsed,
+        "counts": {
+            "enrolled": len(enrolled),
+            "decided": decided_count,
+            "no_run_terminal": no_run_count,
+            "undecided": len(undecided),
+        },
+        "undecided_sessions": undecided,
+        "arms": arm_states,
+    }
+
+
 def build_settlement_readout(
     root: Path,
     arms: Sequence[str],
@@ -1100,6 +1260,7 @@ def collect_evidence(
             calendar_dates=calendar_dates,
         ),
         "settlements": build_settlement_readout(root, arms, run_rows),
+        "closure": build_trial_closure(root, trial_id, arms, decisions, run_rows),
         "freshness": {
             "latest_bar_session": latest_bar,
             "latest_nav_as_of": latest_nav_as_of,
@@ -1271,6 +1432,47 @@ def render_human(payload: Mapping[str, Any]) -> str:
             lines.append(
                 "结算双臂对称: ⚠ asymmetric {}".format(sym.get("detail") or "")
             )
+    closure = payload.get("closure") or {}
+    if closure:
+        if closure.get("status") == "spine_unavailable":
+            lines.append("完局判定: spine 缺席 (skipped)")
+        else:
+            counts = closure.get("counts") or {}
+            lines.append(
+                "完局判定: {} · 报名 {} = decided {} + NO_RUN {} + 未决 {}"
+                " · 窗口 elapsed {} (bar {} / 最晚 assessment {})".format(
+                    closure.get("status"),
+                    counts.get("enrolled"),
+                    counts.get("decided"),
+                    counts.get("no_run_terminal"),
+                    counts.get("undecided"),
+                    closure.get("window_elapsed"),
+                    closure.get("latest_bar_session"),
+                    closure.get("last_assessment_session"),
+                )
+            )
+            for entry in closure.get("undecided_sessions") or []:
+                lines.append(
+                    "未决 [{}]: assessment {}{}{}".format(
+                        entry["signal_session"],
+                        entry["assessment_date"],
+                        " · 逾期未决" if entry.get("past_due") else "",
+                        " · spine_status={}".format(entry["spine_status"])
+                        if entry.get("spine_status")
+                        else "",
+                    )
+                )
+            for arm, state in (closure.get("arms") or {}).items():
+                for lot in state.get("open_lots") or []:
+                    lines.append(
+                        "OPEN [{}]: {} ×{} → 退出 {}{}".format(
+                            arm,
+                            lot["security_id"],
+                            lot.get("settled_quantity_units"),
+                            lot.get("target_exit_session"),
+                            " · 逾期未平" if lot.get("exit_overdue") else "",
+                        )
+                    )
     return "\n".join(lines) + "\n"
 
 
