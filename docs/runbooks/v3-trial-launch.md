@@ -242,17 +242,20 @@ uv run python scripts/v3_trial_session.py finalize-missed \
      停牌 UNKNOWN，义务合法顺延）自此当晚响亮而非静默；未到期 `PENDING` /
      已结算 `SETTLED` 绿记录每夜留痕（结算事实轨迹）。零 OPEN 后记录恒绿，
      无噪音。历史见 `logs/cron/v3_nightly_history.jsonl`（stage=settle-watch）。
-  8. （推荐前置，R249）结算周就绪门 `v3_settlement_week_gate.py`（只读聚合器，
-     零写入；trial root 与身份目录树 digest 前后零突变 rc=4 自证）：一条命令
-     重验结算日就绪状态——身份巡检 + root 冷读静默 + closure（undecided 无
-     past_due 欠账、OPEN lot 无 exit_overdue）+ exit_preflight（ready 且双臂
-     对称）+ bar 源新鲜度（最新真实快照 >= trial 已消费最新 bar），恰一
-     typed 判定行：`GATE_READY exit=<date> arms=<n>` / `GATE_SETTLED
-     closed_lots=<n>` / `GATE_NOT_APPLICABLE reason=...`（rc=0）/ `GATE_NOT_READY
-     checks=...`（rc=1，需要人，不要试图重跑 gate 本身消红）；evidence 不可读
-     → `GATE_EVIDENCE_UNAVAILABLE` rc=3（无 verdict 行，fail-closed）。比
-     settle-preflight（深演练）廉价，周末/结算日前可随时重跑；与夜链自动化
-     阶段互补——gate 是就绪读面，预演与真实 advance 仍由夜链推进。
+  8. （自动化，R251 起；人工运行保留为即时诊断）夜链第 8 阶段 `settle-gate`
+     结算周就绪门：链尾子进程调 `v3_settlement_week_gate.py`（R249，只读聚合器，
+     零写入；trial root 与身份目录树 digest 前后零突变 rc=4 自证）——身份巡检
+     + root 冷读静默 + closure（undecided 无 past_due 欠账、OPEN lot 无
+     exit_overdue）+ exit_preflight（ready 且双臂对称）+ bar 源新鲜度（最新
+     真实快照 >= trial 已消费最新 bar），恰一 typed 判定行。
+     `GATE_READY exit=<date> arms=<n>` / `GATE_SETTLED closed_lots=<n>` /
+     `GATE_NOT_APPLICABLE reason=...`（rc=0）绿记录每夜留痕（就绪判定轨迹；
+     09-22 结算夜后 `GATE_SETTLED` 自动入史，结算事实轨迹收口行）；
+     `GATE_NOT_READY checks=...`（rc=1）计入链失败数响亮——需要人，不要试图
+     重跑 gate 本身消红；evidence 不可读 → rc=3 fail-closed；rc=4
+     （只读门期间 root 字节变化）最响。历史见
+     `logs/cron/v3_nightly_history.jsonl`（stage=settle-gate）。人工即时诊断
+     仍可直跑（比 settle-preflight 深演练廉价，周末/结算日前可随时重跑）：
 ```bash
 uv run python scripts/v3_settlement_week_gate.py          # 生产默认值
 uv run python scripts/v3_settlement_week_gate.py --json   # 全 payload

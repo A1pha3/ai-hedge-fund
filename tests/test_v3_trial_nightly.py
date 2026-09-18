@@ -1,12 +1,12 @@
 """v3 官方 Trial 夜间运维链组合契约 (R54 Op2 建立, R55 补全 runbook 五步序列;
 R247 增第 6 阶段 settle-watch 结算滑单守卫; R248 增第 4 阶段 settle-preflight
-结算预演)。
+结算预演; R251 增第 8 阶段 settle-gate 结算周就绪门留痕)。
 
 runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化:
   fetch (bar 源刷新) → seed (首会话 regime 证据, 与 decide 同门) →
   decide (今日会话, 窗口 23:00 北京后) → settle-preflight (结算预演, R248) →
   advance (pair 执行窗口推进) → finalize-missed (NO_RUN 补记) →
-  settle-watch (结算滑单守卫, R247)。
+  settle-watch (结算滑单守卫, R247) → settle-gate (结算周就绪门, R251)。
 
 R55 补全的两处断层:
 - seed 缺失 → decide execute 在官方栈构造处以 evidence_not_seeded/
@@ -36,6 +36,20 @@ latest_bar_session ≤ 5 日历日 → 子进程调 V3N_PREFLIGHT_CLI (默认 R2
 零 OPEN / 距离超窗 → PREFLIGHT_SKIP 绿记录; 预演 rc=3 / rc=4 root mutated /
 evidence 失败 / JSON 畸形 / latest_bar 缺席而 OPEN 在场 / 输出形态漂移 →
 FAILS 响亮 fail-closed (预演失败不阻断真实 advance — 宪法 #9 义务照常)。
+
+R251 补全的断层: R249 就绪门 (v3_settlement_week_gate.py) 是 runbook 步 8
+「推荐前置」的手动读面 — R250 Op1 next_trigger 要求「夜链首跑后复跑就绪门」,
+该复跑依赖操作员在场 (R248 已定谳的单点)。settle-gate 在链尾经 V3N_GATE_PY
+(生产 = $PY) 子进程调 V3N_GATE_CLI (默认 R249 工具, 只读零写, 自带 root/
+identity 树 digest 前后零突变 rc=4 自证): rc=0 且恰一绿判定行
+(GATE_READY/GATE_SETTLED/GATE_NOT_APPLICABLE) → 绿记录每夜留痕 (就绪判定
+轨迹; 09-22 结算夜后 SETTLED 判定自动入史); rc=1 GATE_NOT_READY → 计入
+FAILS 响亮 (需要人, 不要试图重跑 gate 本身消红); rc=3 →
+gate_evidence_unavailable fail-closed; rc=4 → gate_root_mutated 最响;
+rc=0 但判定行缺席/漂移 → gate_output_drift fail-closed (settle-watch 恰
+一行契约同族)。gate 是聚合读面 — 链内各阶段失败本就响亮, 本阶段把「链全绿
+但就绪从未被门过」的组合红 (bar 源边界漂移、exit_preflight 对称分歧) 每夜
+强制披露。
 
 组合不变式 (hermetic stub 注入, 零网络、零生产 trial root 触碰):
 - 每阶段独立记录 JSONL (v3_nightly_history.jsonl: date/stage/rc/detail);
@@ -77,7 +91,7 @@ NIGHTLY = REPO_ROOT / "scripts" / "v3_trial_nightly.sh"
 TIMEOUT_S = 30
 
 STAGES = ("fetch", "seed", "decide", "settle-preflight", "advance", "finalize",
-          "settle-watch")
+          "settle-watch", "settle-gate")
 TRIAL_ROOT_REL = "data/v3_trial_root"
 
 
@@ -223,6 +237,58 @@ print(json.dumps({{"ok": True, "exit_session": "2026-09-22",
     return _write_stub(fake_repo / "preflight_cli_stub", body)
 
 
+def _gate_stub_py(fake_repo: Path) -> str:
+    """stub 就绪门 CLI (settle-gate 的 V3N_GATE_CLI): 消费 V3N_GATE_MODE。
+    生产形态 scripts/v3_settlement_week_gate.py 为 python 直跑 → 桩同为 python。
+    - ready (默认)  → rc=0, "GATE_READY exit=2026-09-22 arms=2" + 明细行
+    - settled       → rc=0, "GATE_SETTLED closed_lots=2"
+    - notapplicable → rc=0, "GATE_NOT_APPLICABLE reason=no_open_obligations"
+    - notready      → rc=1, "GATE_NOT_READY checks=bar_source,exit_preflight"
+                      + FAIL 明细行
+    - evidence      → rc=3, "GATE_EVIDENCE_UNAVAILABLE code=closure_unavailable"
+                      (无 verdict 行 — fail-closed 语义)
+    - mutated       → rc=4, "GATE_ROOT_MUTATED"
+    - drift         → rc=0 但 stdout 无任何 GATE_* 判定行 (形态漂移)
+    每次调用把 argv 记入 gate_invocations.jsonl (绝对路径/只读面钉)。
+    """
+    log = fake_repo / "gate_invocations.jsonl"
+    body = f'''#!/usr/bin/env python3
+import os
+import sys
+
+with open({str(log)!r}, "a") as fh:
+    fh.write(" ".join(sys.argv[1:]) + "\\n")
+mode = os.environ.get("V3N_GATE_MODE", "ready")
+if mode == "notready":
+    print("GATE_NOT_READY checks=bar_source,exit_preflight")
+    print("  FAIL bar_source: bar_source_behind")
+    print("  FAIL exit_preflight: exit_preflight_asymmetric")
+    sys.exit(1)
+if mode == "evidence":
+    print("GATE_EVIDENCE_UNAVAILABLE code=closure_unavailable")
+    sys.exit(3)
+if mode == "mutated":
+    print("GATE_ROOT_MUTATED")
+    sys.exit(4)
+if mode == "drift":
+    print("gate-selftest-noise-line")
+    sys.exit(0)
+if mode == "settled":
+    print("GATE_SETTLED closed_lots=2")
+    sys.exit(0)
+if mode == "notapplicable":
+    print("GATE_NOT_APPLICABLE reason=no_open_obligations")
+    sys.exit(0)
+print("GATE_READY exit=2026-09-22 arms=2")
+print("  ok identity")
+print("  ok quiescence")
+print("  ok closure")
+print("  ok exit_preflight")
+print("  ok bar_source")
+'''
+    return _write_stub(fake_repo / "gate_cli_stub", body)
+
+
 def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
                  manifest: bool = True, timeout: int = TIMEOUT_S,
                  extra_env: dict | None = None) -> subprocess.CompletedProcess:
@@ -240,6 +306,8 @@ def _run_nightly(fake_repo: Path, *args: str, now_hhmm: str = "2305",
             "V3N_EVIDENCE_CLI": _evidence_stub_py(fake_repo),
             "V3N_PREFLIGHT_PY": sys.executable,
             "V3N_PREFLIGHT_CLI": _preflight_stub_py(fake_repo),
+            "V3N_GATE_PY": sys.executable,
+            "V3N_GATE_CLI": _gate_stub_py(fake_repo),
             "V3N_PREFLIGHT_SCRATCH": str(fake_repo / "data" / "tmp"
                                          / "v3_settlement_preflight"),
             "V3N_TRIAL_CLI": str(fake_repo / "trial_cli_dummy"),
@@ -980,12 +1048,14 @@ def test_advance_multi_advance_row_drift_is_fail_closed(fake_repo: Path) -> None
 
 
 def test_settle_watch_settled_records_green_by_default(fake_repo: Path) -> None:
+    # R251 契约更新: 链尾新增 settle-gate → settle-watch 不再是尾记录,
+    # 断言改按 stage 选择 (门绿记录随其后, 阶段序由 STAGES 全序钉独占)
     proc = _run_nightly(fake_repo, "--selftest-once")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 0
-    assert records[-1]["detail"] == "SETTLED open=0 closure=in_progress"
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 0
+    assert watch["detail"] == "SETTLED open=0 closure=in_progress"
 
 
 def test_settle_watch_pending_records_green_when_target_in_future(fake_repo: Path) -> None:
@@ -993,10 +1063,10 @@ def test_settle_watch_pending_records_green_when_target_in_future(fake_repo: Pat
                         extra_env={"V3N_SETTLE_MODE": "pending"})
     assert proc.returncode == 0, proc.stdout + proc.stderr
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 0
-    assert records[-1]["detail"] == ("PENDING open=2 target=2026-09-22 "
-                                     "closure=in_progress")
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 0
+    assert watch["detail"] == ("PENDING open=2 target=2026-09-22 "
+                               "closure=in_progress")
 
 
 def test_settle_watch_slipped_fails_loud_and_counts_failure(fake_repo: Path) -> None:
@@ -1004,10 +1074,10 @@ def test_settle_watch_slipped_fails_loud_and_counts_failure(fake_repo: Path) -> 
                         extra_env={"V3N_SETTLE_MODE": "slipped"})
     assert proc.returncode >= 1
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 4
-    assert records[-1]["detail"] == ("settlement_slipped:lots=600162.SH@2026-09-22 "
-                                     "closure=in_progress")
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 4
+    assert watch["detail"] == ("settlement_slipped:lots=600162.SH@2026-09-22 "
+                               "closure=in_progress")
     assert "结算滑单" in proc.stdout
 
 
@@ -1016,9 +1086,9 @@ def test_settle_watch_evidence_cli_failure_is_fail_closed(fake_repo: Path) -> No
                         extra_env={"V3N_SETTLE_MODE": "clifail"})
     assert proc.returncode >= 1
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 3
-    assert records[-1]["detail"] == "settle_watch_failed"
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 3
+    assert watch["detail"] == "settle_watch_failed"
 
 
 def test_settle_watch_malformed_json_is_fail_closed(fake_repo: Path) -> None:
@@ -1026,9 +1096,9 @@ def test_settle_watch_malformed_json_is_fail_closed(fake_repo: Path) -> None:
                         extra_env={"V3N_SETTLE_MODE": "garbage"})
     assert proc.returncode >= 1
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 3
-    assert records[-1]["detail"] == "settle_watch_failed"
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 3
+    assert watch["detail"] == "settle_watch_failed"
 
 
 def test_settle_watch_closure_missing_is_fail_closed(fake_repo: Path) -> None:
@@ -1036,9 +1106,9 @@ def test_settle_watch_closure_missing_is_fail_closed(fake_repo: Path) -> None:
                         extra_env={"V3N_SETTLE_MODE": "noclosure"})
     assert proc.returncode >= 1
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 3
-    assert records[-1]["detail"] == "settle_watch_failed"
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 3
+    assert watch["detail"] == "settle_watch_failed"
 
 
 def test_settle_watch_invokes_evidence_cli_readonly_after_finalize(fake_repo: Path) -> None:
@@ -1054,10 +1124,11 @@ def test_settle_watch_invokes_evidence_cli_readonly_after_finalize(fake_repo: Pa
         assert "--json" in line
         assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL}" in line
         assert "--trial-id trial-btst-regime-r1" in line
-    # 顺序: settle-preflight 在 advance 之前 (预防), settle-watch 在链尾
+    # 顺序: settle-preflight 在 advance 之前 (预防), settle-watch → settle-gate
+    # 在链尾 (R251 契约更新: 门留痕随 settle-watch 之后)
     records = _history(fake_repo)
-    assert [r["stage"] for r in records][-3:] == ["advance", "finalize",
-                                                  "settle-watch"]
+    assert [r["stage"] for r in records][-4:] == ["advance", "finalize",
+                                                  "settle-watch", "settle-gate"]
     assert records.index(next(r for r in records
                               if r["stage"] == "settle-preflight")) \
         < records.index(next(r for r in records if r["stage"] == "advance"))
@@ -1194,9 +1265,9 @@ def test_settle_watch_multi_line_output_is_fail_closed(fake_repo: Path) -> None:
                         extra_env={"V3N_SETTLE_PY": rogue})
     assert proc.returncode >= 1
     records = _history(fake_repo)
-    assert records[-1]["stage"] == "settle-watch"
-    assert records[-1]["rc"] == 3
-    assert records[-1]["detail"] == "settle_watch_failed"
+    watch = next(r for r in records if r["stage"] == "settle-watch")
+    assert watch["rc"] == 3
+    assert watch["detail"] == "settle_watch_failed"
 
 
 # ---- R248: settle-preflight 结算预演 (decide 后 advance 前; 预防 + 留痕) ----
@@ -1524,6 +1595,89 @@ def test_preflight_consumer_fail_closed_shapes(tmp_path: Path) -> None:
     assert proc.returncode == 3
     assert "report_not_ok" in proc.stderr
     assert calls == []
+
+
+# ---- R251: settle-gate 结算周就绪门留痕 (链尾; R249 工具链内自动化) ----
+
+def test_settle_gate_ready_records_green_by_default(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    records = _history(fake_repo)
+    # 链尾恰为 settle-gate, 默认世界 (无 OPEN 义务形态由 stub ready 覆盖)
+    assert records[-1]["stage"] == "settle-gate"
+    assert records[-1]["rc"] == 0
+    assert records[-1]["detail"] == "GATE_READY exit=2026-09-22 arms=2"
+
+
+def test_settle_gate_not_ready_fails_loud_and_counts_failure(fake_repo: Path) -> None:
+    # rc=1 GATE_NOT_READY = 就绪判定红 (需要人) — 计入 FAILS 响亮,
+    # checks= 明细原样入史 (不重跑 gate 消红, 人工修复才是出口)
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "notready"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 1
+    assert gate["detail"] == ("gate_not_ready:checks=bar_source,"
+                              "exit_preflight")
+    assert "NOT_READY" in proc.stdout
+
+
+def test_settle_gate_evidence_unavailable_is_fail_closed(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "evidence"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 3
+    assert gate["detail"] == "gate_evidence_unavailable"
+
+
+def test_settle_gate_root_mutation_is_loudest(fake_repo: Path) -> None:
+    # rc=4 = 只读就绪门期间 root/identity 字节变化 — 最响亮失败族
+    # (R108/R246 同款语义), 单独 code 留史便于运维告警分流
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "mutated"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 4
+    assert gate["detail"] == "gate_root_mutated"
+
+
+def test_settle_gate_output_drift_is_fail_closed(fake_repo: Path) -> None:
+    # rc=0 但 stdout 无任何 GATE_* 判定行 = 输出形态漂移 (CLI 被替换/
+    # 版本漂移) — 绝不静默当绿, settle-watch 恰一行契约同族
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "drift"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 3
+    assert gate["detail"] == "gate_output_drift"
+
+
+def test_settle_gate_invokes_cli_readonly_after_settle_watch(fake_repo: Path) -> None:
+    proc = _run_nightly(fake_repo, "--selftest-once")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    log_path = fake_repo / "gate_invocations.jsonl"
+    lines = log_path.read_text().splitlines()
+    # 每夜恰一次; 只读聚合器 — 绝无 --execute 面
+    assert len(lines) == 1
+    assert "--execute" not in lines[0]
+    # R56 纪律: 数据路径全部绝对路径 (daemon cwd 语义无关化)
+    for flag in ("--trial-root", "--identity-dir", "--calendar",
+                 "--bar-source"):
+        idx = lines[0].index(flag) + len(flag) + 1
+        rest = lines[0][idx:]
+        assert rest.startswith("/"), (flag, lines[0])
+    assert "--trial-id trial-btst-regime-r1" in lines[0]
+    # 阶段序: settle-gate 紧随 settle-watch 之后 (门留痕在滑单守卫之后)
+    records = _history(fake_repo)
+    assert records.index(next(r for r in records
+                              if r["stage"] == "settle-watch")) \
+        < records.index(next(r for r in records if r["stage"] == "settle-gate"))
+    assert [r["stage"] for r in records] == list(STAGES)
 
 
 def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:

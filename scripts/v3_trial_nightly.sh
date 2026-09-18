@@ -1,12 +1,12 @@
 #!/bin/bash
 # v3 官方 Trial 夜间运维链 (2026-08-28, R54 Op2 建立; R55 补全 runbook 五步序列;
 # R247 增第 6 阶段 settle-watch 结算滑单守卫; R248 增第 4 阶段 settle-preflight
-# 结算预演)
+# 结算预演; R251 增第 8 阶段 settle-gate 结算周就绪门留痕)
 #
 # runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化,
 # 由 daily_daemon.sh 的 23:05 触发点串行调用 (也可手动单跑):
 #
-# 七阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
+# 八阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
 #   1. fetch    — bar 源幂等续传 (scripts/btst_court_fetch.py, runbook 2b 前置)
 #   2. seed     — 首夜 bootstrap: regime 证据播种 (v3_trial_bootstrap.py
 #                 seed-evidence), 与 decide 共用双门; 缺席则 decide execute 在
@@ -53,6 +53,18 @@
 #                 (一字板/停牌 UNKNOWN, 宪法 #9 义务顺延) advance 照样
 #                 rc=0 ok — 本阶段把滑单当晚变响亮, 未到期 pending /
 #                 已结算 settled 绿记录留痕 (每夜结算事实轨迹)。
+#   8. settle-gate — 结算周就绪门留痕 (R251, 只读零写, runbook 日度步 8 自动化):
+#                 R249 就绪门从手动读面固化为链内每夜就绪判定 (R247/R248 同款
+#                 「手动→链内」先例 — R250 Op1 next_trigger 要求夜链后复跑
+#                 就绪门, 该复跑依赖操作员在场 = R248 已定谳的结算周单点)。
+#                 子进程调 v3_settlement_week_gate.py (聚合 identity/quiescence/
+#                 evidence/closure/exit_preflight/bar_source 六检, 自带 root/
+#                 identity 树 digest 前后零突变 rc=4 自证): rc=0 且恰一绿判定
+#                 行 → 绿记录留痕; rc=1 GATE_NOT_READY 计入 FAILS 响亮 (需要
+#                 人, 不重跑 gate 消红); rc=3 / rc=4 / 判定行漂移 → FAILS
+#                 fail-closed。门是聚合读面 — 链内各阶段失败本就响亮, 本阶段
+#                 把「链全绿但就绪从未被门过」的组合红每夜强制披露; 09-22
+#                 结算夜后 SETTLED 判定自动入史 (结算事实轨迹收口行)。
 #
 # 每阶段一条 JSONL 记录进 logs/cron/v3_nightly_history.jsonl
 # (date/stage/rc/detail); seed/decide/advance/finalize 的 rc=2 typed 拒绝如实
@@ -80,6 +92,11 @@ EVIDENCE_CLI="${V3N_EVIDENCE_CLI:-scripts/v3_trial_evidence.py}"
 PREFLIGHT_PY="${V3N_PREFLIGHT_PY:-$PY}"
 PREFLIGHT_CLI="${V3N_PREFLIGHT_CLI:-scripts/v3_settlement_preflight.py}"
 PREFLIGHT_SCRATCH="${V3N_PREFLIGHT_SCRATCH:-$REPO/data/tmp/v3_settlement_preflight}"
+# settle-gate 就绪门 CLI 注入面 (R251): 生产 = $PY 直跑 R249 工具 (gate 自锚
+# REPO_ROOT 导入面, cwd 语义无关); hermetic 测试注入真实解释器 + bash/python
+# 桩 (V3N_PY 控制 stub 对脚本形态只记 argv 后静默 exit 0, 不能承载判定行)。
+GATE_PY="${V3N_GATE_PY:-$PY}"
+GATE_CLI="${V3N_GATE_CLI:-scripts/v3_settlement_week_gate.py}"
 TRIAL_CLI="${V3N_TRIAL_CLI:-scripts/v3_trial_session.py}"
 BOOTSTRAP_CLI="${V3N_BOOTSTRAP_CLI:-scripts/v3_trial_bootstrap.py}"
 FETCH="${V3N_FETCH:-scripts/btst_court_fetch.py}"
@@ -736,6 +753,58 @@ case "$rc" in
     *)
         echo "[$(date '+%F %T')] [v3-nightly] settle-watch 失败 rc=$rc (fail-closed)"
         record "settle-watch" 3 "settle_watch_failed"
+        FAILS=$((FAILS + 1))
+        ;;
+esac
+
+# ---- 阶段 8: settle-gate 结算周就绪门留痕 (R251; 只读零写, runbook 日度步 8) ----
+# 恰一绿判定行契约: rc=0 须有 GATE_READY/GATE_SETTLED/GATE_NOT_APPLICABLE 行
+# (否则输出形态漂移 fail-closed); rc=1 → gate_not_ready 计入 FAILS 响亮 (需要
+# 人, 不重跑 gate 消红); rc=3 → gate_evidence_unavailable; rc=4 →
+# gate_root_mutated (最响: 只读门期间 root/identity 字节变化); 其余 rc →
+# gate_failed fail-closed。
+echo "[$(date '+%F %T')] [v3-nightly] === 阶段 settle-gate: 结算周就绪门 ==="
+OUT=$("$GATE_PY" "$GATE_CLI" \
+    --trial-root "$TRIAL_ROOT" \
+    --trial-id "$TRIAL_ID" \
+    --identity-dir "$IDENTITY_DIR" \
+    --calendar "$CALENDAR" \
+    --bar-source "$BAR_SOURCE" 2>&1)
+rc=$?
+printf '%s\n' "$OUT"
+GATE_LINE="$(printf '%s\n' "$OUT" | grep -m1 -E '^GATE_(READY|SETTLED|NOT_APPLICABLE|NOT_READY)' || true)"
+case "$rc" in
+    0)
+        case "$GATE_LINE" in
+            GATE_READY*|GATE_SETTLED*|GATE_NOT_APPLICABLE*)
+                record "settle-gate" 0 "$GATE_LINE"
+                ;;
+            *)
+                echo "[$(date '+%F %T')] [v3-nightly] settle-gate 输出形态漂移 (rc=0 无绿判定行, fail-closed)"
+                record "settle-gate" 3 "gate_output_drift"
+                FAILS=$((FAILS + 1))
+                ;;
+        esac
+        ;;
+    1)
+        DETAIL="${GATE_LINE#GATE_NOT_READY }"
+        echo "[$(date '+%F %T')] [v3-nightly] 就绪门 NOT_READY: ${DETAIL:-checks=unknown} — 需要人工 (不要试图重跑 gate 本身消红)"
+        record "settle-gate" 1 "gate_not_ready:${DETAIL:-checks=unknown}"
+        FAILS=$((FAILS + 1))
+        ;;
+    3)
+        echo "[$(date '+%F %T')] [v3-nightly] settle-gate 失败 rc=3 (evidence 不可读, fail-closed)"
+        record "settle-gate" 3 "gate_evidence_unavailable"
+        FAILS=$((FAILS + 1))
+        ;;
+    4)
+        echo "[$(date '+%F %T')] [v3-nightly] GATE_ROOT_MUTATED: 只读就绪门期间 root/identity 字节变化 — 立即人工介入"
+        record "settle-gate" 4 "gate_root_mutated"
+        FAILS=$((FAILS + 1))
+        ;;
+    *)
+        echo "[$(date '+%F %T')] [v3-nightly] settle-gate 失败 rc=$rc (fail-closed)"
+        record "settle-gate" "$rc" "gate_failed"
         FAILS=$((FAILS + 1))
         ;;
 esac
