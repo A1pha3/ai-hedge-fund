@@ -279,6 +279,20 @@ if mode == "settled":
 if mode == "notapplicable":
     print("GATE_NOT_APPLICABLE reason=no_open_obligations")
     sys.exit(0)
+# R251 Op2 补钉世界: rc 与判定行背离 / 意外 rc / 双判定行
+if mode == "rclinelie":
+    print("GATE_NOT_READY checks=bar_source")
+    sys.exit(0)
+if mode == "silentfail":
+    print("gate-selftest-noise-line")
+    sys.exit(1)
+if mode == "weirdrc":
+    print("GATE_READY exit=2026-09-22 arms=2")
+    sys.exit(7)
+if mode == "twolines":
+    print("GATE_READY exit=2026-09-22 arms=2")
+    print("GATE_READY exit=2026-09-22 arms=2")
+    sys.exit(0)
 print("GATE_READY exit=2026-09-22 arms=2")
 print("  ok identity")
 print("  ok quiescence")
@@ -1664,20 +1678,88 @@ def test_settle_gate_invokes_cli_readonly_after_settle_watch(fake_repo: Path) ->
     lines = log_path.read_text().splitlines()
     # 每夜恰一次; 只读聚合器 — 绝无 --execute 面
     assert len(lines) == 1
-    assert "--execute" not in lines[0]
-    # R56 纪律: 数据路径全部绝对路径 (daemon cwd 语义无关化)
-    for flag in ("--trial-root", "--identity-dir", "--calendar",
-                 "--bar-source"):
-        idx = lines[0].index(flag) + len(flag) + 1
-        rest = lines[0][idx:]
-        assert rest.startswith("/"), (flag, lines[0])
-    assert "--trial-id trial-btst-regime-r1" in lines[0]
+    # R251 Op2 升级: 恰等全串断言 (子集式逐 flag 存在性对额外 flag 注入面
+    # 不设防 — --json/--arms 漂移/任何未声明参数都必须不可通过)
+    expected_argv = (
+        f"--trial-root {fake_repo}/{TRIAL_ROOT_REL} "
+        "--trial-id trial-btst-regime-r1 "
+        f"--identity-dir {fake_repo}/data/v3_governance_identity "
+        f"--calendar {fake_repo}/data/reports/trade_calendar.json "
+        f"--bar-source {fake_repo}/data/research/btst_court/raw/daily"
+    )
+    assert lines[0] == expected_argv, lines[0]
     # 阶段序: settle-gate 紧随 settle-watch 之后 (门留痕在滑单守卫之后)
     records = _history(fake_repo)
     assert records.index(next(r for r in records
                               if r["stage"] == "settle-watch")) \
         < records.index(next(r for r in records if r["stage"] == "settle-gate"))
     assert [r["stage"] for r in records] == list(STAGES)
+
+
+# ---- R251 Op2: 对抗收口补钉 (恰一行家族 + rc 权威语义 + 兜底分支) ----
+
+def test_settle_gate_settled_and_not_applicable_verdicts_record_green(
+        fake_repo: Path) -> None:
+    # 绿判定行三形态中 Op1 只钉了 READY — SETTLED (09-22 结算夜后的常态) 与
+    # NOT_APPLICABLE (零义务) 的绿记录通路补钉
+    for mode, verdict in (("settled", "GATE_SETTLED closed_lots=2"),
+                          ("notapplicable",
+                           "GATE_NOT_APPLICABLE reason=no_open_obligations")):
+        proc = _run_nightly(fake_repo, "--selftest-once",
+                            extra_env={"V3N_GATE_MODE": mode})
+        assert proc.returncode == 0, (mode, proc.stdout + proc.stderr)
+        records = _history(fake_repo)
+        # 同一 fake_repo 双跑历史累积 → 取最后一次 settle-gate 记录
+        gate = [r for r in records if r["stage"] == "settle-gate"][-1]
+        assert gate["rc"] == 0, mode
+        assert gate["detail"] == verdict, mode
+
+
+def test_settle_gate_rc_zero_with_not_ready_line_is_drift(fake_repo: Path) -> None:
+    # rc 与判定行背离 (rc=0 携 NOT_READY 行) — rc 权威语义钉死: 绝不因行内容
+    # 升级为 not_ready 响亮通道, 也绝不因 count==1 降级为绿 → gate_output_drift
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "rclinelie"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 3
+    assert gate["detail"] == "gate_output_drift"
+
+
+def test_settle_gate_rc_one_without_line_falls_back_to_unknown(fake_repo: Path) -> None:
+    # rc=1 而判定行缺席 — checks=unknown 兜底分支钉死 (失败方向不变, rc 权威)
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "silentfail"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 1
+    assert gate["detail"] == "gate_not_ready:checks=unknown"
+
+
+def test_settle_gate_unexpected_rc_records_gate_failed(fake_repo: Path) -> None:
+    # 非 0/1/3/4 的意外 rc — gate_failed 兜底分支钉死 (判定行是绿的也不算绿:
+    # rc 权威, 契约外形态一律失败计数)
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "weirdrc"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 7
+    assert gate["detail"] == "gate_failed"
+
+
+def test_settle_gate_double_verdict_lines_are_fail_closed(fake_repo: Path) -> None:
+    # P1 补钉主世界: rogue gate 打双 GATE_ 行 — Op1 的 -m1 取首行静默当绿是
+    # 假绿通路 (settle-watch 恰一行契约 R247 Op2 P8 家族), 计数!=1 → drift
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_GATE_MODE": "twolines"})
+    assert proc.returncode >= 1
+    records = _history(fake_repo)
+    gate = next(r for r in records if r["stage"] == "settle-gate")
+    assert gate["rc"] == 3
+    assert gate["detail"] == "gate_output_drift"
 
 
 def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:

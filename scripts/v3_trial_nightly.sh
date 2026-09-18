@@ -772,19 +772,30 @@ OUT=$("$GATE_PY" "$GATE_CLI" \
     --bar-source "$BAR_SOURCE" 2>&1)
 rc=$?
 printf '%s\n' "$OUT"
+# R251 Op2 P1: 恰一判定行计数 (settle-watch grep -cE -ne 1 家族契约) —
+# rogue gate 打双 GATE_ 行时 -m1 取首行静默当绿是假绿通路, 计数!=1 即漂移
 GATE_LINE="$(printf '%s\n' "$OUT" | grep -m1 -E '^GATE_(READY|SETTLED|NOT_APPLICABLE|NOT_READY)' || true)"
+GATE_COUNT="$(printf '%s\n' "$OUT" | grep -cE '^GATE_(READY|SETTLED|NOT_APPLICABLE|NOT_READY)' || true)"
 case "$rc" in
     0)
-        case "$GATE_LINE" in
-            GATE_READY*|GATE_SETTLED*|GATE_NOT_APPLICABLE*)
-                record "settle-gate" 0 "$GATE_LINE"
-                ;;
-            *)
-                echo "[$(date '+%F %T')] [v3-nightly] settle-gate 输出形态漂移 (rc=0 无绿判定行, fail-closed)"
-                record "settle-gate" 3 "gate_output_drift"
-                FAILS=$((FAILS + 1))
-                ;;
-        esac
+        if [ "$GATE_COUNT" -ne 1 ] || [ -z "$GATE_LINE" ]; then
+            echo "[$(date '+%F %T')] [v3-nightly] settle-gate 输出形态漂移 (判定行数 ${GATE_COUNT:-0} != 1, fail-closed)"
+            record "settle-gate" 3 "gate_output_drift"
+            FAILS=$((FAILS + 1))
+        else
+            case "$GATE_LINE" in
+                GATE_READY*|GATE_SETTLED*|GATE_NOT_APPLICABLE*)
+                    record "settle-gate" 0 "$GATE_LINE"
+                    ;;
+                *)
+                    # rc=0 但恰一判定行是 NOT_READY (rc 与行背离) — rc 权威,
+                    # 绿记录通道不可达, 按漂移 fail-closed
+                    echo "[$(date '+%F %T')] [v3-nightly] settle-gate 输出形态漂移 (rc=0 携非绿判定行, fail-closed)"
+                    record "settle-gate" 3 "gate_output_drift"
+                    FAILS=$((FAILS + 1))
+                    ;;
+            esac
+        fi
         ;;
     1)
         DETAIL="${GATE_LINE#GATE_NOT_READY }"
