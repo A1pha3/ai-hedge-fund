@@ -250,7 +250,10 @@ uv run python scripts/v3_trial_session.py finalize-missed \
      真实快照 >= trial 已消费最新 bar），恰一 typed 判定行。
      `GATE_READY exit=<date> arms=<n>` / `GATE_SETTLED closed_lots=<n>` /
      `GATE_NOT_APPLICABLE reason=...`（rc=0）绿记录每夜留痕（就绪判定轨迹；
-     09-22 结算夜后 `GATE_SETTLED` 自动入史，结算事实轨迹收口行）；
+     09-22 结算夜结算后窗口仍余未来会话（最晚 assessment 2026-10-16），
+     实际判定 = `GATE_NOT_APPLICABLE reason=between_cohorts`（R253 已结算副本演练实证）；
+     `GATE_SETTLED` 仅在窗口全部走完后 mechanical 可达，结算事实轨迹以
+     settlements 段为准）；
      `GATE_NOT_READY checks=...`（rc=1）计入链失败数响亮——需要人，不要试图
      重跑 gate 本身消红；evidence 不可读 → rc=3 fail-closed；rc=4
      （只读门期间 root 字节变化）最响。历史见
