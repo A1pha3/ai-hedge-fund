@@ -65,7 +65,8 @@ _SCHEMA_DDL: Final[tuple[str, ...]] = (
         cost_version TEXT NOT NULL,
         signal_session TEXT NOT NULL,
         entry_session_ordinal INTEGER NOT NULL,
-        exit_session_ordinal INTEGER NOT NULL
+        exit_session_ordinal INTEGER NOT NULL,
+        position_lineage_id TEXT
     )
     """,
     """
@@ -173,6 +174,12 @@ class PlanLineDefinition:
     signal_session: date
     entry_session_ordinal: int = 1
     exit_session_ordinal: int = 10
+    #: 位置流身份 (R260 Op2): 生产台账的 ``position_lineage_id``
+    #: (``shadow:<shadow_line_id>``) 与 attribution 的
+    #: ``economic_lineage_id`` (``eline-<trial>``) 是两个不同身份 —
+    #: 成交认领按本字段过滤位置流; ``None`` → 退回
+    #: ``economic_lineage_id`` (恰等既有 reducer 语义, 旧世界零改动)。
+    position_lineage_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -230,7 +237,8 @@ def _load_registered_lines(
             "SELECT plan_line_economic_contract_key, producer_namespace,"
             " economic_lineage_id, stage_id, family_id, mode,"
             " execution_version, cost_version, signal_session,"
-            " entry_session_ordinal, exit_session_ordinal"
+            " entry_session_ordinal, exit_session_ordinal,"
+            " position_lineage_id"
             " FROM plan_lines WHERE mode = :mode"
             " ORDER BY plan_line_economic_contract_key"
         ),
@@ -249,6 +257,7 @@ def _load_registered_lines(
             signal_session=date.fromisoformat(str(row[8])),
             entry_session_ordinal=int(row[9]),
             exit_session_ordinal=int(row[10]),
+            position_lineage_id=None if row[11] is None else str(row[11]),
         )
         for row in rows
     )
@@ -328,7 +337,14 @@ def _claim_line_fills(
             " AND e.execution_mode = :mode"
             " ORDER BY er.execution_id, er.revision"
         ),
-        {"lineage": definition.economic_lineage_id, "mode": mode_value},
+        {
+            "lineage": (
+                definition.position_lineage_id
+                if definition.position_lineage_id is not None
+                else definition.economic_lineage_id
+            ),
+            "mode": mode_value,
+        },
     ).all()
 
     final_rows: dict[str, tuple[int, object]] = {}
@@ -750,11 +766,12 @@ class OutcomeFinalizer:
                         " producer_namespace, economic_lineage_id,"
                         " stage_id, family_id, mode, execution_version,"
                         " cost_version, signal_session,"
-                        " entry_session_ordinal, exit_session_ordinal)"
+                        " entry_session_ordinal, exit_session_ordinal,"
+                        " position_lineage_id)"
                         " VALUES (:key, :producer, :lineage, :stage,"
                         " :family, :mode, :execution_version,"
                         " :cost_version, :signal_session, :entry_ordinal,"
-                        " :exit_ordinal)"
+                        " :exit_ordinal, :position_lineage)"
                     ),
                     {
                         "key": (
@@ -774,6 +791,9 @@ class OutcomeFinalizer:
                             definition.entry_session_ordinal
                         ),
                         "exit_ordinal": definition.exit_session_ordinal,
+                        "position_lineage": (
+                            definition.position_lineage_id
+                        ),
                     },
                 )
             except sa.exc.IntegrityError as exc:
@@ -781,6 +801,67 @@ class OutcomeFinalizer:
                     "plan_line_already_registered",
                     "plan-line contract key is immutable once registered",
                 ) from exc
+
+    def ensure_plan_line(self, definition: PlanLineDefinition) -> bool:
+        """恰等幂等注册 — 夜间重放收敛面 (R260 Op2)。
+
+        新注册返回 ``True``; 已注册且读回逐字段恰等 → 返回 ``False``
+        (采纳既有行, crash-retry 与墙钟无关 — 镜像发布面 adoption
+        纪律); 同键异定义 → ``plan_line_already_registered`` 原样
+        类型化冲突 (定义漂移绝不静默吞掉)。
+        """
+        try:
+            self.register_plan_line(definition)
+            return True
+        except OutcomeFinalizerError as exc:
+            if exc.code != "plan_line_already_registered":
+                raise
+        with self._engine.begin() as conn:
+            row = conn.execute(
+                sa.text(
+                    "SELECT plan_line_economic_contract_key,"
+                    " producer_namespace, economic_lineage_id, stage_id,"
+                    " family_id, mode, execution_version, cost_version,"
+                    " signal_session, entry_session_ordinal,"
+                    " exit_session_ordinal, position_lineage_id"
+                    " FROM plan_lines"
+                    " WHERE plan_line_economic_contract_key = :key"
+                ),
+                {"key": definition.plan_line_economic_contract_key},
+            ).first()
+        if row is None:
+            raise OutcomeFinalizerError(
+                "plan_line_already_registered",
+                "conflict read-back found no registered row (registry"
+                " mutated between conflict and read-back)",
+                plan_line_economic_contract_key=(
+                    definition.plan_line_economic_contract_key
+                ),
+            )
+        existing = PlanLineDefinition(
+            plan_line_economic_contract_key=str(row[0]),
+            producer_namespace=str(row[1]),
+            economic_lineage_id=str(row[2]),
+            stage_id=str(row[3]),
+            family_id=str(row[4]),
+            mode=ExecutionMode(str(row[5])),
+            execution_version=str(row[6]),
+            cost_version=str(row[7]),
+            signal_session=date.fromisoformat(str(row[8])),
+            entry_session_ordinal=int(row[9]),
+            exit_session_ordinal=int(row[10]),
+            position_lineage_id=None if row[11] is None else str(row[11]),
+        )
+        if existing != definition:
+            raise OutcomeFinalizerError(
+                "plan_line_already_registered",
+                "registered definition diverges from the request"
+                " (contract key is immutable once registered)",
+                plan_line_economic_contract_key=(
+                    definition.plan_line_economic_contract_key
+                ),
+            )
+        return False
 
     def _require_execution_mode(self, actual_mode: ExecutionMode) -> None:
         if type(actual_mode) is not ExecutionMode:

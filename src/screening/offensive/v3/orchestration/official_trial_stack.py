@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import urllib.parse
@@ -44,6 +45,7 @@ from src.screening.offensive.v3.evidence.session_spine import SessionSpine
 from src.screening.offensive.v3.governance.stage_issuance import (
     StageIssuanceReceipt,
 )
+from src.screening.offensive.v3.contracts.base import ExecutionMode
 from src.screening.offensive.v3.kernel.sizing import SizingConfig
 from src.screening.offensive.v3.orchestration.paired_trial import (
     ForwardPairedTrialRunner,
@@ -293,6 +295,10 @@ class OfficialTrialStack:
     spine: SessionSpine
     decision_store: TrialArmDecisionStore
     runner: ForwardPairedTrialRunner
+    #: 已加载的持久治理身份 + 当前信任头 (R260: outcome finalizer 组装
+    #: 与决策链共享同一信任面, 不做二次磁盘装载)。
+    identity: object
+    trust_head: object
 
     def governance_database(self) -> Path:
         return self.trial_root / "governance.sqlite3"
@@ -574,7 +580,83 @@ def build_official_trial_stack(
         spine=spine,
         decision_store=store,
         runner=runner,
+        identity=identity,
+        trust_head=head,
     )
+
+
+#: outcome 行为身份 (64-hex): 由标签确定性派生 — behavior_fingerprint
+#: 契约形状要求 sha256 hex, 派生式常量保证跨运行稳定且可审计溯源。
+TRIAL_OUTCOME_BEHAVIOR_FINGERPRINT: Final[str] = hashlib.sha256(
+    b"ai-hedge-fund.v3.trial-outcome-finalizer.v1"
+).hexdigest()
+#: outcome 证据命名空间 (R260 Op1 治理身份扩展的签名面)。
+OUTCOME_NAMESPACE: Final[str] = "outcome"
+FINALITY_DB_NAME: Final[str] = "outcomes.sqlite3"
+
+
+def build_arm_outcome_finalizers(
+    stack: OfficialTrialStack,
+    *,
+    clock: Callable[[], datetime],
+    policy_epoch: int = 1,
+    execution_mode: ExecutionMode = ExecutionMode.DAILY_BAR_PROXY,
+) -> dict[str, object]:
+    """逐臂官方 outcome 终结化面 (R260 Op2)。
+
+    每臂一个 ``OutcomeFinalizerService``: finality 库在 arm_layout 同目录
+    约定下 (``arms/<arm>/outcomes.sqlite3``), 资本 reducer 引擎 = 该臂运行
+    态台账 (缺库 fail-closed), 证据发布进共享 evidence 库的 ``outcome``
+    命名空间, 签名面来自持久治理身份 — 身份目录未扩展 outcome 命名空间
+    (R260 Op1) 时构造即类型化失败 (fail-closed)。
+    """
+    from src.screening.offensive.v3.contracts.trial import TrialArm
+    from src.screening.offensive.v3.orchestration.arm_layout import (
+        arm_capital_database_path,
+        open_arm_capital_repository,
+    )
+    from src.screening.offensive.v3.services.outcome_finalizer import (
+        OutcomeFinalizerService,
+    )
+
+    issuers = stack.identity.issuers
+    capabilities = stack.identity.capabilities
+    if OUTCOME_NAMESPACE not in issuers or OUTCOME_NAMESPACE not in capabilities:
+        raise OfficialStackError(
+            "outcome_issuer_unavailable",
+            "the governance identity does not carry an outcome namespace"
+            " (extend it via scripts/v3_governance_identity.py extend"
+            " --namespace outcome --execute; publication cannot be"
+            " composed without its signing face)",
+            namespace=OUTCOME_NAMESPACE,
+        )
+    signer = stack.identity.signer_for(OUTCOME_NAMESPACE)
+    finalizers: dict[str, object] = {}
+    for arm in (TrialArm.CHAMPION, TrialArm.CHALLENGER):
+        ledger_path = arm_capital_database_path(stack.trial_root, arm)
+        repository = open_arm_capital_repository(stack.trial_root, arm)
+        finalizers[arm.value] = OutcomeFinalizerService(
+            database_path=str(
+                ledger_path.with_name(FINALITY_DB_NAME)
+            ),
+            capital_engine=repository.engine,
+            evidence_repository=stack.identity.repository_for(
+                namespace=OUTCOME_NAMESPACE,
+                database_path=str(stack.trial_root / "evidence.sqlite3"),
+                blobs_dir=stack.trial_root / "blobs",
+                clock=clock,
+                trust_head=stack.trust_head,
+            ),
+            session_spine=stack.spine,
+            signer=signer,
+            signer_capability=capabilities[OUTCOME_NAMESPACE],
+            clock=clock,
+            issuer_namespace=str(issuers[OUTCOME_NAMESPACE].issuer_id),
+            behavior_fingerprint=TRIAL_OUTCOME_BEHAVIOR_FINGERPRINT,
+            execution_mode=execution_mode,
+            policy_epoch=policy_epoch,
+        )
+    return finalizers
 
 
 def _portfolio_id_for(trial_id: str) -> str:

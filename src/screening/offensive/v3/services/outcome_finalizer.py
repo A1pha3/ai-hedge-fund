@@ -77,6 +77,16 @@ class OutcomeFinalizerService:
         """
         self._finalizer.register_plan_line(definition)
 
+    def ensure_plan_line(self, definition: PlanLineDefinition) -> bool:
+        """Exactly-equal idempotent registration (R260 Op2).
+
+        Delegates to ``OutcomeFinalizer.ensure_plan_line``: fresh
+        registration returns ``True``; an already-registered row that is
+        field-for-field equal is adopted (``False``); any divergence is a
+        typed ``plan_line_already_registered`` conflict.
+        """
+        return self._finalizer.ensure_plan_line(definition)
+
     def finalize_due(self, as_of: datetime, *, program: str) -> tuple[str, ...]:
         """Fail closed before observing any injected dependency."""
         return self._finalizer.finalize_due(as_of, program=program)

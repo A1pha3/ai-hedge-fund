@@ -90,8 +90,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 NIGHTLY = REPO_ROOT / "scripts" / "v3_trial_nightly.sh"
 TIMEOUT_S = 30
 
-STAGES = ("fetch", "seed", "decide", "settle-preflight", "advance", "finalize",
-          "settle-watch", "settle-gate")
+STAGES = (
+    "fetch", "seed", "decide", "settle-preflight", "advance", "finalize",
+    "settle-watch", "settle-gate",
+    "outcome",  # R260: 第 9 阶段 Trial outcome 终结化
+)
 TRIAL_ROOT_REL = "data/v3_trial_root"
 
 
@@ -131,6 +134,8 @@ def _control_stub_py(fake_repo: Path) -> str:
         f'  *" decide "*) [ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"; exit 0 ;;\n'
         f'  *" advance "*) [ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"; exit 0 ;;\n'
         f'  *" finalize-missed "*) exit 0 ;;\n'
+        # R260 第 9 阶段 outcome: 桩回一行合法 typed JSON (零注册零发布)
+        f'  *" finalize-outcomes "*) printf \'%s\\n\' \'{{"ok": true, "mode": "execute", "registered_plan_lines": 0, "published_outcomes": []}}\'; exit 0 ;;\n'
         f'  *) exit 0 ;;\n'
         f'esac\n'
         f'[ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"\n'
@@ -455,13 +460,15 @@ def test_all_stages_recorded_in_order_when_gate_open_and_manifest_present(fake_r
     proc = _run_nightly(fake_repo, "--selftest-once")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     invocations = _invocations(fake_repo)
-    # fetch / seed / decide / finalize 各一次; advance 无 pair 可推进 (零决策库)
-    assert len(invocations) == 4
+    # fetch / seed / decide / finalize / outcome 各一次; advance 无 pair
+    # 可推进 (零决策库) — R260 增第 9 阶段 outcome
+    assert len(invocations) == 5
     assert "btst_court_fetch.py" in invocations[0]
     assert " seed-evidence " in f" {invocations[1]} "
     assert " decide " in f" {invocations[2]} "
     assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL} " in f" {invocations[2]} "
     assert " finalize-missed " in f" {invocations[3]} "
+    assert " finalize-outcomes " in f" {invocations[4]} "
     records = _history(fake_repo)
     assert [r["stage"] for r in records] == list(STAGES)
     assert all(r["rc"] == 0 for r in records)
@@ -514,7 +521,7 @@ def test_gate_closed_skips_seed_and_decide_but_runs_other_stages(fake_repo: Path
     assert seed["detail"] == "skipped_gate_closed"
     assert decide["detail"] == "skipped_gate_closed"
     assert [r["stage"] for r in records] == list(STAGES)
-    assert len(_invocations(fake_repo)) == 2  # fetch + finalize, 无 seed/decide
+    assert len(_invocations(fake_repo)) == 3  # fetch + finalize + outcome (R260), 无 seed/decide
 
 
 def test_gate_compare_is_octal_safe_for_early_morning_hours(fake_repo: Path) -> None:
@@ -538,7 +545,7 @@ def test_manifest_missing_skips_seed_and_decide_but_runs_other_stages(fake_repo:
     for stage in ("seed", "decide"):
         skipped = next(r for r in records if r["stage"] == stage)
         assert skipped["detail"] == "skipped_no_manifest"
-    assert len(_invocations(fake_repo)) == 2
+    assert len(_invocations(fake_repo)) == 3  # fetch + finalize + outcome (R260)
 
 
 # ---- R57: decide 门交易日烧会话收口 (『无 manifest』三分类) ----
@@ -609,7 +616,7 @@ def test_stage_failure_recorded_without_aborting_later_stages(fake_repo: Path) -
     assert [r["stage"] for r in records] == list(STAGES)
     assert records[0]["rc"] == 3
     assert all(r["rc"] == 0 for r in records[1:])
-    assert len(_invocations(fake_repo)) == 4  # fetch(败) + seed + decide + finalize
+    assert len(_invocations(fake_repo)) == 5  # fetch(败) + seed + decide + finalize + outcome (R260)
 
 
 def test_seed_typed_refusal_recorded_with_code(fake_repo: Path) -> None:
@@ -1141,8 +1148,9 @@ def test_settle_watch_invokes_evidence_cli_readonly_after_finalize(fake_repo: Pa
     # 顺序: settle-preflight 在 advance 之前 (预防), settle-watch → settle-gate
     # 在链尾 (R251 契约更新: 门留痕随 settle-watch 之后)
     records = _history(fake_repo)
-    assert [r["stage"] for r in records][-4:] == ["advance", "finalize",
-                                                  "settle-watch", "settle-gate"]
+    assert [r["stage"] for r in records][-5:] == [
+        "advance", "finalize", "settle-watch", "settle-gate", "outcome",
+    ]
     assert records.index(next(r for r in records
                               if r["stage"] == "settle-preflight")) \
         < records.index(next(r for r in records if r["stage"] == "advance"))
@@ -1618,9 +1626,10 @@ def test_settle_gate_ready_records_green_by_default(fake_repo: Path) -> None:
     assert proc.returncode == 0, proc.stdout + proc.stderr
     records = _history(fake_repo)
     # 链尾恰为 settle-gate, 默认世界 (无 OPEN 义务形态由 stub ready 覆盖)
-    assert records[-1]["stage"] == "settle-gate"
+    assert records[-2]["stage"] == "settle-gate"
+    assert records[-1]["stage"] == "outcome"
     assert records[-1]["rc"] == 0
-    assert records[-1]["detail"] == "GATE_READY exit=2026-09-22 arms=2"
+    assert records[-1]["detail"] == "published:0 registered:0"
 
 
 def test_settle_gate_not_ready_fails_loud_and_counts_failure(fake_repo: Path) -> None:

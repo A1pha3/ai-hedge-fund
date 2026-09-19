@@ -191,13 +191,14 @@ def test_default_generation_includes_governance_namespaces(tmp_path: Path):
         "governance.sap.manifest",
         "governance.policy.activation",
         "governance.stage.manifest",
+        "outcome",
     ]
     keys = d / "keys"
     assert (keys / "root.pem").is_file()
     for namespace in manifest["namespaces"]:
         assert (keys / f"{namespace}.pem").is_file()
-    # 8 命名空间键 + root = 9 键, 全部 0600。
-    assert len(list(keys.glob("*.pem"))) == 9
+    # 9 命名空间键 + root = 10 键, 全部 0600 (R260 起默认集含 outcome)。
+    assert len(list(keys.glob("*.pem"))) == 10
     for key in keys.glob("*.pem"):
         assert stat.S_IMODE(key.stat().st_mode) == 0o600
     summary = verify_identity_directory(d)

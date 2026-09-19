@@ -865,6 +865,255 @@ def _cmd_finalize(args: argparse.Namespace) -> int:
     )
 
 
+# ---------------------------------------------------------------------------
+# finalize-outcomes (R260 Op2): plan-line 幂等注册 + 到期 outcome 终结化
+# ---------------------------------------------------------------------------
+
+
+def _derive_plan_line_definitions(
+    decisions_path, trial_id: str, research_program: str
+) -> list[dict]:
+    """决策工件 counterfactual_lines → PlanLineDefinition 确定性推导。
+
+    只读 (immutable 冷读决策库)。RUN pair 的每条行 → 每臂一条定义:
+    contract key = trial:arm:signal_session:shadow_line_id; stage 绑定
+    结算归属串 (CLI writer 约定 ``stage-<trial_id>`` — cohort 内入场/
+    出场同 writer, execute 期与台账 payload 逐字互证)。无
+    counterfactual_lines 的 no-trade 决策跳过。
+    """
+    import json
+    import sqlite3
+    from datetime import date
+
+    from src.screening.offensive.v3.contracts.base import ExecutionMode
+    from src.screening.offensive.v3.evidence.outcomes import PlanLineDefinition
+
+    conn = sqlite3.connect(
+        f"file:{decisions_path}?mode=ro&immutable=1", uri=True
+    )
+    try:
+        rows = conn.execute(
+            "SELECT signal_session, arm, decision_json FROM trial_arm_decisions"
+            " ORDER BY signal_session, arm"
+        ).fetchall()
+    finally:
+        conn.close()
+    derived: list[dict] = []
+    for signal_session, arm, decision_json in rows:
+        decision = json.loads(decision_json)
+        lines = decision.get("counterfactual_lines") or []
+        if not lines:
+            continue
+        if str(decision.get("trial_id")) != trial_id:
+            raise SystemExit(
+                _fail(
+                    "decision_trial_mismatch",
+                    "decision artifact belongs to another trial",
+                    signal_session=signal_session,
+                    trial_id=str(decision.get("trial_id")),
+                )
+            )
+        for line in lines:
+            shadow_line_id = str(line["shadow_line_id"])
+            definition = PlanLineDefinition(
+                plan_line_economic_contract_key=(
+                    f"{trial_id}:{arm}:{signal_session}:{shadow_line_id}"
+                ),
+                producer_namespace=str(line["producer_namespace"]),
+                economic_lineage_id=str(line["economic_lineage_id"]),
+                stage_id=f"stage-{trial_id}",
+                family_id=str(line["family_id"]),
+                mode=ExecutionMode(str(decision["mode"])),
+                execution_version=str(
+                    line.get("execution_assumption_version")
+                    or decision["execution_assumption_version"]
+                ),
+                cost_version=str(
+                    line.get("cost_assumption_version")
+                    or decision["cost_assumption_version"]
+                ),
+                signal_session=date.fromisoformat(str(signal_session)),
+                entry_session_ordinal=1,
+                exit_session_ordinal=int(line["exit_session_ordinal"]),
+                position_lineage_id=f"shadow:{shadow_line_id}",
+            )
+            derived.append(
+                {
+                    "arm": arm,
+                    "definition": definition,
+                    "research_program_id": str(
+                        line.get("research_program_id") or research_program
+                    ),
+                }
+            )
+    return derived
+
+
+def _entry_attribution(capital_path, position_lineage_id: str, mode_value: str):
+    """读该位置流入场成交 payload 的归属 (只读, 无成交 → None)。
+
+    返回 dict(economic_lineage_id, stage_id) — 台账归属是唯一归属事实
+    源 (writer 写什么就绑什么); 同一位置流内归属字段分歧 → 类型化拒。
+    """
+    import json
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{capital_path}?mode=ro&immutable=1", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT payload_json FROM economic_events"
+            " WHERE position_lineage_id = ? AND execution_mode = ?"
+            " AND event_kind = 'TRADE_EXECUTED'",
+            (position_lineage_id, mode_value),
+        ).fetchall()
+    finally:
+        conn.close()
+    attributions = set()
+    for (payload_json,) in rows:
+        payload = json.loads(payload_json)
+        attributions.add(
+            (
+                str(payload.get("economic_lineage_id")),
+                str(payload.get("stage_id")),
+            )
+        )
+    if len(attributions) > 1:
+        raise SystemExit(
+            _fail(
+                "entry_attribution_diverged",
+                "entry fills of one position stream carry diverging"
+                " attribution identities",
+                position_lineage_id=position_lineage_id,
+                attributions=sorted(attributions),
+            )
+        )
+    if not attributions:
+        return None
+    lineage, stage = next(iter(attributions))
+    return {"economic_lineage_id": lineage, "stage_id": stage}
+
+
+def _finalize_outcomes_dry_run(derived, trial_root, research_program, now) -> dict:
+    """零写入计划: 将注册/已到期/未到期计数 (spine immutable 读)。"""
+    import sqlite3
+    from datetime import date
+
+    from src.screening.offensive.v3.evidence.outcomes import _MARKET_TZ
+
+    spine_path = Path(trial_root) / "spine.sqlite3"
+    conn = sqlite3.connect(f"file:{spine_path}?mode=ro&immutable=1", uri=True)
+    try:
+        rows = conn.execute(
+            "SELECT signal_session, assessment_date FROM expected_sessions"
+            " WHERE research_program_id = ? ORDER BY signal_session",
+            (research_program,),
+        ).fetchall()
+    finally:
+        conn.close()
+    sessions = [date.fromisoformat(str(r[0])) for r in rows]
+    today = now.astimezone(_MARKET_TZ).date()
+    arms: dict[str, dict[str, int]] = {}
+    for item in derived:
+        definition = item["definition"]
+        bucket = arms.setdefault(item["arm"], {"would_register": 0, "due": 0})
+        bucket["would_register"] += 1
+        following = [s for s in sessions if s > definition.signal_session]
+        if len(following) >= definition.exit_session_ordinal:
+            exit_session = following[definition.exit_session_ordinal - 1]
+            if today >= exit_session:
+                bucket["due"] += 1
+    return {"mode": "dry-run", "arms": arms}
+
+
+def _cmd_finalize_outcomes(args: argparse.Namespace) -> int:
+    from src.screening.offensive.v3.evidence.outcomes import (
+        OutcomeFinalizerError,
+    )
+
+    now = _parse_now(args.now)
+    trial_root = Path(args.trial_root)
+    decisions_path = trial_root / "decisions.sqlite3"
+    try:
+        derived = _derive_plan_line_definitions(
+            decisions_path, args.trial_id, args.research_program
+        )
+    except (ValueError, KeyError, TypeError) as exc:
+        return _fail(
+            "decision_derive_failed",
+            f"decision artifacts could not be reduced to plan lines: {exc}",
+        )
+    if not args.execute:
+        return _ok(
+            _finalize_outcomes_dry_run(
+                derived, trial_root, args.research_program, now
+            )
+        )
+    stack = _build_stack(
+        identity_dir=args.identity_dir,
+        trial_root=trial_root,
+        trial_id=args.trial_id,
+        research_program_id=args.research_program,
+        now=now,
+    )
+    from src.screening.offensive.v3.orchestration.official_trial_stack import (
+        build_arm_outcome_finalizers,
+    )
+
+    finalizers = build_arm_outcome_finalizers(stack, clock=lambda: now)
+    registered = 0
+    published: list[str] = []
+    by_arm: dict[str, dict] = {}
+    for arm, finalizer in sorted(finalizers.items()):
+        items = [d for d in derived if d["arm"] == arm]
+        # 归属互证: 已有入场成交时, 注册 stage 必须与台账 payload 逐字等
+        mode_value = (
+            items[0]["definition"].mode.value if items else "daily_bar_proxy"
+        )
+        registered_arm = 0
+        stage_bound_from = "decision"
+        for item in items:
+            definition = item["definition"]
+            # 归属绑定: 有入场成交时 lineage/stage 以台账 payload 为权威
+            # (writer 是唯一归属事实源); 无成交时保持决策工件值 — 夜间链
+            # 序 (advance 先于 outcome) 保证生产路径两者恒等。
+            attribution = _entry_attribution(
+                trial_root / "arms" / arm.lower() / "capital.sqlite3",
+                definition.position_lineage_id or "",
+                mode_value,
+            )
+            if attribution is not None and (
+                attribution["stage_id"] != definition.stage_id
+                or attribution["economic_lineage_id"]
+                != definition.economic_lineage_id
+            ):
+                from dataclasses import replace
+
+                definition = replace(definition, **attribution)
+                stage_bound_from = "ledger"
+            try:
+                if finalizer.ensure_plan_line(definition):
+                    registered += 1
+                    registered_arm += 1
+            except OutcomeFinalizerError as exc:
+                return _fail_typed(exc)
+        by_arm[arm] = {"stage_bound_from": stage_bound_from}
+        try:
+            keys = finalizer.finalize_due(now, program=args.research_program)
+        except OutcomeFinalizerError as exc:
+            return _fail_typed(exc)
+        published.extend(keys)
+        by_arm[arm]["registered_now"] = registered_arm
+        by_arm[arm]["published"] = len(keys)
+    return _ok(
+        {
+            "mode": "execute",
+            "registered_plan_lines": registered,
+            "published_outcomes": published,
+            "arms": by_arm,
+        }
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -895,6 +1144,13 @@ def _build_parser() -> argparse.ArgumentParser:
     finalize = sub.add_parser("finalize-missed", help="NO_RUN bookkeeping for missed sessions")
     common(finalize)
     finalize.set_defaults(func=_cmd_finalize)
+
+    outcomes = sub.add_parser(
+        "finalize-outcomes",
+        help="register plan lines + publish due outcomes (R260; dry-run default)",
+    )
+    common(outcomes)
+    outcomes.set_defaults(func=_cmd_finalize_outcomes)
     return parser
 
 

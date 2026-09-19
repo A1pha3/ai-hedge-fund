@@ -1,7 +1,8 @@
 #!/bin/bash
 # v3 官方 Trial 夜间运维链 (2026-08-28, R54 Op2 建立; R55 补全 runbook 五步序列;
 # R247 增第 6 阶段 settle-watch 结算滑单守卫; R248 增第 4 阶段 settle-preflight
-# 结算预演; R251 增第 8 阶段 settle-gate 结算周就绪门留痕)
+# 结算预演; R251 增第 8 阶段 settle-gate 结算周就绪门留痕; R260 增第 9 阶段
+# outcome — plan-line 幂等注册 + 到期 outcome 终结化)
 #
 # runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化,
 # 由 daily_daemon.sh 的 23:05 触发点串行调用 (也可手动单跑):
@@ -816,6 +817,47 @@ case "$rc" in
     *)
         echo "[$(date '+%F %T')] [v3-nightly] settle-gate 失败 rc=$rc (fail-closed)"
         record "settle-gate" "$rc" "gate_failed"
+        FAILS=$((FAILS + 1))
+        ;;
+esac
+
+
+# ---- 阶段 9: outcome — Trial outcome 终结化 (R260; 注册幂等 + 到期发布) ----
+# dry-run 语义在子命令内 (--execute 才写)。注册恰等幂等 (夜间重放收敛),
+# finalize_due 只发布到期且未终结的 plan line (未到期零发布也是绿 —
+# published:0 形态)。失败只计本阶段, 不停链也不阻断其它阶段 (宪法 #9
+# 的执行义务不因证据终结化失败停, 反之亦然)。
+echo "[$(date '+%F %T')] [v3-nightly] === 阶段 outcome: Trial outcome 终结化 ==="
+OUT=$("$PY" "$TRIAL_CLI" finalize-outcomes \
+    --identity-dir "$IDENTITY_DIR" \
+    --trial-root "$TRIAL_ROOT" \
+    --trial-id "$TRIAL_ID" \
+    --research-program "$RESEARCH_PROGRAM" \
+    --calendar "$CALENDAR" \
+    --execute 2>&1)
+rc=$?
+printf '%s\n' "$OUT"
+case "$rc" in
+    0)
+        DETAIL="$(printf '%s\n' "$OUT" | python3 -c 'import json,sys
+try:
+    d = json.loads(sys.stdin.read())
+    pub = d.get("published_outcomes") or []
+    reg = d.get("registered_plan_lines", 0)
+    print(f"published:{len(pub)} registered:{reg}")
+except Exception:
+    print("published:unknown")' 2>/dev/null || echo "published:unknown")"
+        record "outcome" 0 "$DETAIL"
+        ;;
+    2)
+        # typed 拒绝 (身份未扩展/归属失配/定义漂移等) — 响亮如实入册
+        echo "[$(date '+%F %T')] [v3-nightly] outcome typed 拒绝 rc=2 (fail-closed, 人工归因)"
+        record "outcome" 2 "outcome_typed_rejected"
+        FAILS=$((FAILS + 1))
+        ;;
+    *)
+        echo "[$(date '+%F %T')] [v3-nightly] outcome 失败 rc=$rc (fail-closed)"
+        record "outcome" "$rc" "outcome_failed"
         FAILS=$((FAILS + 1))
         ;;
 esac

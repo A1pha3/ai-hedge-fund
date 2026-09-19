@@ -1041,8 +1041,9 @@ class TestIdentityV2BackwardCompat:
         generate_governance_identity(d, clock=lambda: generated_at)
         now = generated_at + timedelta(hours=2)
         identity = load_governance_identity(d, trusted_at=now)
-        # 4 snapshot + 1 signal + 4 governance (root 不是 namespace 键)
-        assert len(identity.key_material) == 8
+        # 4 snapshot + 1 signal + 4 governance + 1 outcome (root 不是
+        # namespace 键; R260 起默认集含 outcome)
+        assert len(identity.key_material) == 9
         head = identity.manifest["head_witness"]
         from src.screening.offensive.v3 import trust as v3trust
 
@@ -1053,6 +1054,7 @@ class TestIdentityV2BackwardCompat:
             "regime", "exchange-calendar", "btst-bars", "btst",
             "governance.trial.manifest", "governance.sap.manifest",
             "governance.policy.activation", "governance.stage.manifest",
+            "outcome",
         ):
             signer = identity.signer_for(ns)
             envelope = signer(b"probe")

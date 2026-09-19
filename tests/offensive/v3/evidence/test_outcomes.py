@@ -424,6 +424,7 @@ class _World:
         lot: str = "lot-1",
         revision: int = 1,
         revision_kind=None,
+        position_lineage_id: str = LINEAGE,
     ):
         kwargs = {}
         if revision_kind is not None:
@@ -436,7 +437,7 @@ class _World:
             security_id="600000.SH",
             price_micros=price_micros,
             quantity=quantity,
-            position_lineage_id=LINEAGE,
+            position_lineage_id=position_lineage_id,
             economic_lot_id=lot,
             attribution=ATTRIBUTION,
             source_authority="broker.test",
@@ -1250,3 +1251,73 @@ def test_publish_crash_before_finality_row_converges_on_retry(
     with pytest.raises(OutcomeFinalizerError) as excinfo:
         world.finalizer.finalize_due(DUE, program=PROGRAM)
     assert excinfo.value.code == "evidence_id_conflict"
+
+
+# ---------------------------------------------------------------------------
+# R260 Op2: position_lineage_id 分离 + ensure_plan_line 恰等幂等注册
+# ---------------------------------------------------------------------------
+
+
+def test_position_lineage_split_claims_shadow_stream(world: _World) -> None:
+    """生产形态: 位置流身份 ('shadow:<line>') 与 attribution
+    economic_lineage_id ('eline-...') 分离 — 注册定义携带
+    position_lineage_id 时按位置流认领成交; None (既有语义) 时按
+    economic_lineage_id 认领, 对该世界归零 (UNAVAILABLE)。"""
+    from dataclasses import replace
+
+    world.fill(
+        "exec-s",
+        side=_side_entry(),
+        price_micros=10_000_000,
+        quantity=100,
+        effective_at=ENTRY_TIME,
+        position_lineage_id="shadow:shadow-line-1",
+    )
+    world.fee("exec-s", effective_at=ENTRY_TIME)
+    world.fill(
+        "exec-sx",
+        side=_side_exit(),
+        price_micros=11_000_000,
+        quantity=100,
+        effective_at=EXIT_TIME,
+        position_lineage_id="shadow:shadow-line-1",
+    )
+    # None 世界 (恰等 R259 语义): 位置流认领不到 → UNAVAILABLE, 且
+    # UNAVAILABLE 也是一次终结化 (事实就是没有可归属成交)。
+    import tempfile
+
+    legacy = world.finalizer_for(
+        Path(tempfile.mkdtemp()) / "finalizer-legacy.sqlite3",
+        execution_mode=ExecutionMode.DAILY_BAR_PROXY,
+    )
+    legacy.register_plan_line(world.plan_line(contract_key="pl-legacy"))
+    finalized = legacy.finalize_due(DUE, program=PROGRAM)
+    assert finalized == ("pl-legacy",)
+    assert legacy.outcome_fact("pl-legacy").classification == "UNAVAILABLE"
+    # split 世界: 按位置流认领 → FILLED。
+    split = replace(
+        world.plan_line(contract_key="pl-split"),
+        position_lineage_id="shadow:shadow-line-1",
+    )
+    world.finalizer.register_plan_line(split)
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == ("pl-split",)
+    fact = world.finalizer.outcome_fact("pl-split")
+    assert fact.classification == "FILLED"
+    assert fact.realized_pnl_cents == (
+        fact.exit_gross_cents - fact.entry_gross_cents - fact.fees_cents
+    )
+
+
+def test_ensure_plan_line_idempotent_then_divergent(world: _World) -> None:
+    definition = world.plan_line(contract_key="pl-ensure")
+    assert world.finalizer.ensure_plan_line(definition) is True
+    # 恰等重放: 采纳既有行, 不抛不重注册。
+    assert world.finalizer.ensure_plan_line(definition) is False
+    # 同键异定义: 类型化冲突, 注册行不被改写。
+    from dataclasses import replace
+
+    drifted = replace(definition, stage_id="stage-2")
+    with pytest.raises(OutcomeFinalizerError) as excinfo:
+        world.finalizer.ensure_plan_line(drifted)
+    assert excinfo.value.code == "plan_line_already_registered"
+    assert world.finalizer.ensure_plan_line(definition) is False
