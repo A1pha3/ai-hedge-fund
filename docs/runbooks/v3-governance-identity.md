@@ -57,3 +57,31 @@ broker; 它只把"真实治理身份"从缺项变成 owner 三步操作。特权
 - v2 补齐了生产启动的两块硬前提：exchange-calendar 签发面（排程证据
   生产者命名空间，v1 的 sse-sessions 命名空间为已废弃身份）与全部治理
   签发键（seal-trial 的四签名面，v1 完全缺失）。
+
+## 扩展协议（2026-09-19，R260 Op1：root-preserving 命名空间扩展）
+
+与轮换不同，**扩展不改换信任根**：root key、anchor、信任窗逐字节不变，
+只向签名注册表追加新命名空间 issuer（registry_epoch+1，predecessor 哈希
+链绑定旧 bundle，manifest 原子重写，head witness 推进）。已封存事实的
+验证不受影响（旧 bundle 完整保留在 `predecessor_bundles` 链中，加载面
+逐级重验 epoch/哈希闭合）。新 issuer 的能力窗口恰等既有 anchor 窗口——
+扩展绝不续期信任窗（续期 = 轮换，owner 决策）。
+
+```bash
+# 1. dry-run（默认，零写入）：查看将新增/已存在/未知命名空间
+uv run python scripts/v3_governance_identity.py extend \
+  --dir data/v3_governance_identity --namespace outcome
+
+# 2. 执行 + 全量复验
+uv run python scripts/v3_governance_identity.py extend \
+  --dir data/v3_governance_identity --namespace outcome --execute
+
+# 3. 独立 check 复验
+uv run python scripts/v3_governance_identity.py check \
+  --dir data/v3_governance_identity
+```
+
+拒绝面（全部先于任何突变，类型化）：`no_namespaces_requested` /
+`namespace_already_registered` / `namespace_unknown` / 加载面（缺失、
+损坏、过窗）原样传播。中途失败自动清理全部新写 key 与 tmp 文件，既有
+manifest 与既有私钥字节级零突变。
