@@ -412,14 +412,6 @@ def world(tmp_path: Path) -> _World:
     return _World(tmp_path)
 
 
-requires_future_outcome_authority = pytest.mark.skip(
-    reason=(
-        "future authority: outcome publication requires exact plan-line,"
-        " calendar, reducer, and single-writer bindings"
-    )
-)
-
-
 def _forbidden_import_segments(source: str) -> list[str]:
     violations: list[str] = []
     for line in source.splitlines():
@@ -501,7 +493,6 @@ def test_api_surface_excludes_gateway_capital_and_other_lanes(
         assert not hasattr(service, name), name
 
 
-@requires_future_outcome_authority
 def test_kind_isolation_only_outcome_evidence_is_written(
     world: _World,
 ) -> None:
@@ -554,7 +545,6 @@ def test_service_rejects_plan_line_from_another_mode(world: _World) -> None:
 # --------------------------------------------------------------------------
 
 
-@requires_future_outcome_authority
 def test_filled_plan_line_finalizes_exactly_one_outcome(world: _World) -> None:
     world.fill(
         "exec-e",
@@ -590,7 +580,6 @@ def test_filled_plan_line_finalizes_exactly_one_outcome(world: _World) -> None:
     assert world.service.finalize_due(DUE, program=PROGRAM) == ()
 
 
-@requires_future_outcome_authority
 def test_absent_execution_fact_finalizes_as_unavailable(world: _World) -> None:
     definition = world.plan_line("pl-empty")
     world.service.register_plan_line(definition)

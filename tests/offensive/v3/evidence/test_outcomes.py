@@ -483,14 +483,6 @@ def world(tmp_path: Path) -> _World:
     return _World(tmp_path)
 
 
-requires_future_outcome_authority = pytest.mark.skip(
-    reason=(
-        "future authority: outcome publication requires exact plan-line,"
-        " calendar, reducer, and single-writer bindings"
-    )
-)
-
-
 def _fence_gate(tmp_path: Path, *, activate: bool = True):
     ledger = DependencyFixLedger(
         str(tmp_path / "fence.sqlite3"), clock=world_clock()
@@ -542,7 +534,6 @@ EXIT_TIME = datetime.combine(
 DUE = EXIT_TIME + timedelta(hours=7)
 
 
-@requires_future_outcome_authority
 def test_filled_plan_line_finalizes_exactly_one_outcome(
     world: _World,
 ) -> None:
@@ -586,7 +577,6 @@ def test_filled_plan_line_finalizes_exactly_one_outcome(
     assert world.finalizer.finalize_due(DUE, program=PROGRAM) == ()
 
 
-@requires_future_outcome_authority
 def test_absent_execution_fact_finalizes_as_unavailable(world: _World) -> None:
     definition = world.plan_line("pl-empty")
     world.finalizer.register_plan_line(definition)
@@ -597,7 +587,6 @@ def test_absent_execution_fact_finalizes_as_unavailable(world: _World) -> None:
     assert fact.realized_pnl_cents is None
 
 
-@requires_future_outcome_authority
 def test_exit_pending_stays_unfinalized_until_late_exit_lands(
     world: _World,
 ) -> None:
@@ -627,7 +616,6 @@ def test_exit_pending_stays_unfinalized_until_late_exit_lands(
     assert fact.classification == "FILLED"
 
 
-@requires_future_outcome_authority
 def test_mode_pure_excludes_other_mode_fills(
     world: _World,
     tmp_path: Path,
@@ -831,7 +819,6 @@ def test_constructor_rejects_foreign_namespace_before_write(
     assert not foreign_database.exists()
 
 
-@requires_future_outcome_authority
 def test_signed_issuer_must_equal_outcome_source_authority(
     world: _World,
     tmp_path: Path,
@@ -852,7 +839,6 @@ def test_signed_issuer_must_equal_outcome_source_authority(
     assert missing.value.code == "evidence_unknown"
 
 
-@requires_future_outcome_authority
 def test_bust_after_finalization_appends_outcome_revision(
     world: _World, tmp_path: Path,
 ) -> None:
@@ -911,7 +897,6 @@ def test_bust_after_finalization_appends_outcome_revision(
     ) is None
 
 
-@requires_future_outcome_authority
 def test_multiple_partial_fills_count_one_outcome(world: _World) -> None:
     # Two partial entries build one lot, then two partial exits close it:
     # one plan-line contract, ONE mature outcome, never four samples.
@@ -967,7 +952,6 @@ def test_plan_line_registration_is_immutable(world: _World) -> None:
     assert excinfo.value.code == "plan_line_already_registered"
 
 
-@requires_future_outcome_authority
 def test_same_lineage_plan_lines_only_receive_their_own_order_fees(
     world: _World,
 ) -> None:
@@ -1022,7 +1006,6 @@ def test_same_lineage_plan_lines_only_receive_their_own_order_fees(
     assert world.finalizer.outcome_fact("pl-fee-b").fees_cents == 0
 
 
-@requires_future_outcome_authority
 def test_same_session_publication_order_is_contract_key_deterministic(
     world: _World,
 ) -> None:
@@ -1051,7 +1034,6 @@ def _side_exit():
     return ExecutionSide.EXIT
 
 
-@requires_future_outcome_authority
 def test_outcome_revision_requires_active_fence(
     world: _World, tmp_path: Path
 ) -> None:
@@ -1093,3 +1075,75 @@ def test_outcome_revision_requires_active_fence(
     assert excinfo.value.code == "fence_not_active"
     # The outcome stays revision 1 (nothing activated).
     assert world.evidence.get("outcome:pl-fence").revision == 1
+
+
+# --------------------------------------------------------------------------
+# R259: 落地后的权威面防御 (单写栅 / 读取授权 / 日历不可解 / 时刻类型)
+# --------------------------------------------------------------------------
+
+
+def test_live_lease_conflicts_and_stale_lease_is_stolen(world: _World) -> None:
+    from sqlalchemy import text as _text
+
+    with world.finalizer._engine.begin() as conn:
+        conn.execute(
+            _text(
+                "INSERT INTO outcome_writer_lease (lease_id, writer_token,"
+                " acquired_at) VALUES (1, 'live-writer', :at)"
+            ),
+            {"at": NOW.isoformat()},
+        )
+    with pytest.raises(OutcomeFinalizerError) as fresh:
+        world.finalizer.finalize_due(DUE, program=PROGRAM)
+    assert fresh.value.code == "single_writer_conflict"
+
+    # Crashed writer: a lease older than the staleness window is stolen.
+    from datetime import timedelta as _timedelta
+
+    with world.finalizer._engine.begin() as conn:
+        conn.execute(
+            _text(
+                "UPDATE outcome_writer_lease SET acquired_at = :at"
+                " WHERE lease_id = 1"
+            ),
+            {"at": (NOW - _timedelta(seconds=901)).isoformat()},
+        )
+    world.finalizer.register_plan_line(world.plan_line("pl-lease"))
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == ("pl-lease",)
+
+
+def test_exit_pending_line_is_unreadable_before_exit_lands(
+    world: _World,
+) -> None:
+    world.fill(
+        "exec-e",
+        side=_side_entry(),
+        price_micros=10_000_000,
+        quantity=100,
+        effective_at=ENTRY_TIME,
+    )
+    world.finalizer.register_plan_line(world.plan_line("pl-pending-read"))
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == ()
+    with pytest.raises(OutcomeFinalizerError) as excinfo:
+        world.finalizer.outcome_fact("pl-pending-read")
+    assert excinfo.value.code == "outcome_input_authority_unavailable"
+
+
+def test_exit_ordinal_beyond_enrolled_window_is_not_due(world: _World) -> None:
+    definition = world.plan_line(
+        "pl-unresolved", exit_session_ordinal=20
+    )
+    world.finalizer.register_plan_line(definition)
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == ()
+    with pytest.raises(EvidenceStoreError) as missing:
+        world.evidence.get("outcome:pl-unresolved")
+    assert missing.value.code == "evidence_unknown"
+
+
+def test_naive_as_of_is_typed_rejected(world: _World) -> None:
+    world.finalizer.register_plan_line(world.plan_line("pl-naive"))
+    with pytest.raises(OutcomeFinalizerError) as excinfo:
+        world.finalizer.finalize_due(
+            datetime(2026, 6, 11, 16, 30), program=PROGRAM
+        )
+    assert excinfo.value.code == "timestamp_naive"
