@@ -25,7 +25,7 @@ import json
 import sqlite3
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Callable, Final, Literal
 
 import sqlalchemy as sa
@@ -41,6 +41,7 @@ from src.screening.offensive.v3.contracts.base import CanonicalModel
 from src.screening.offensive.v3.contracts.evidence import OutcomeEvidence
 from src.screening.offensive.v3.evidence.repository import (
     EvidenceRepository,
+    EvidenceStoreError,
 )
 from src.screening.offensive.v3.evidence.session_spine import SessionSpine
 
@@ -110,6 +111,16 @@ _OUTCOME_STRATEGY_SEMVER: Final[str] = "1.0.0"
 _LEASE_STALE_SECONDS: Final[float] = 900.0
 
 _FEE_EXECUTION_PREFIX: Final[str] = "fee:"
+
+# The SSE/SZSE session calendar is a market-local date axis (Asia/Shanghai,
+# fixed UTC+8, no DST).  Capital events carry UTC instants; instant→session
+# mapping converts to market time, so a 09:35 CST fill claims its own
+# calendar date, never the previous UTC day.
+_MARKET_TZ = timezone(timedelta(hours=8))
+
+
+def _market_date(value: str | datetime) -> date:
+    return _parse_utc(value).astimezone(_MARKET_TZ).date()
 
 
 class OutcomeFinalizerError(RuntimeError):
@@ -347,7 +358,7 @@ def _claim_line_fills(
             or str(attribution.get("stage_id") or "") != definition.stage_id
         ):
             continue
-        effective_date = _parse_utc(str(row.effective_at)).date()
+        effective_date = _market_date(str(row.effective_at))
         if revision_kind == "FILL_CORRECTION":
             side = _execution_side(str(revision_payload["side"]))
             quantity = int(revision_payload["corrected_quantity"] or 0)
@@ -574,6 +585,45 @@ def _commit_first_outcome(
     envelope_bytes: bytes,
 ):
     return evidence.publish(signed, envelope_bytes)
+
+
+def _adopt_published_outcome(
+    evidence: EvidenceRepository,
+    contract_key: str,
+    blob_hash: str,
+) -> int:
+    """Crash-retry convergence face for first publication.
+
+    A writer that died between the evidence commit and the local finality
+    row leaves the outcome published with no local marker.  On retry the
+    re-signed envelope differs (fresh clock), so a naive re-publish raises
+    ``evidence_id_conflict`` and would poison the line forever.  Adoption
+    accepts the existing record iff its bound payload is exactly the
+    recomputed fact; a different fact under the same evidence id is a real
+    conflict and stays a typed error.  Returns the adopted revision.
+    """
+
+    evidence_id = _outcome_evidence_id(contract_key)
+    try:
+        record = evidence.get(evidence_id)
+    except EvidenceStoreError as exc:
+        raise OutcomeFinalizerError(
+            _AUTHORITY_UNAVAILABLE,
+            "adoption requires a readable published record",
+            evidence_id=evidence_id,
+            store_error=exc.code,
+        ) from exc
+    envelope = record.evidence
+    if (
+        not isinstance(envelope, OutcomeEvidence)
+        or str(envelope.payload_content_hash) != blob_hash
+    ):
+        raise OutcomeFinalizerError(
+            "evidence_id_conflict",
+            "outcome evidence id already committed with a different fact",
+            evidence_id=evidence_id,
+        )
+    return int(record.revision)
 
 
 def _commit_outcome_revision(
@@ -856,7 +906,7 @@ class OutcomeFinalizer:
             if sessions is None:
                 continue
             entry_session, exit_session = sessions
-            if as_of.date() < exit_session:
+            if as_of.astimezone(_MARKET_TZ).date() < exit_session:
                 continue
             economics = self._reduce_for_line(
                 definition, program, entry_session, exit_session
@@ -935,19 +985,32 @@ class OutcomeFinalizer:
         signed = _sign_and_check(
             self._signer, envelope_bytes, self._issuer_namespace
         )
-        _commit_first_outcome(self._evidence, signed, envelope_bytes)
+        try:
+            record = _commit_first_outcome(
+                self._evidence, signed, envelope_bytes
+            )
+            revision = int(record.revision)
+        except EvidenceStoreError as exc:
+            if exc.code != "evidence_id_conflict":
+                raise
+            revision = _adopt_published_outcome(
+                self._evidence,
+                definition.plan_line_economic_contract_key,
+                blob_hash,
+            )
         with self._engine.begin() as conn:
             conn.execute(
                 sa.text(
                     "INSERT INTO finalized_plan_lines ("
                     " plan_line_economic_contract_key, outcome_evidence_id,"
                     " finality, revision, finalized_at)"
-                    " VALUES (:key, :evidence_id, :finality, 1, :at)"
+                    " VALUES (:key, :evidence_id, :finality, :revision, :at)"
                 ),
                 {
                     "key": definition.plan_line_economic_contract_key,
                     "evidence_id": envelope.evidence_id,
                     "finality": fact.classification,
+                    "revision": revision,
                     "at": _iso(now),
                 },
             )

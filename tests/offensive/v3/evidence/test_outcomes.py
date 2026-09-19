@@ -1147,3 +1147,106 @@ def test_naive_as_of_is_typed_rejected(world: _World) -> None:
             datetime(2026, 6, 11, 16, 30), program=PROGRAM
         )
     assert excinfo.value.code == "timestamp_naive"
+
+
+def test_cn_market_time_fill_claims_its_session_date(world: _World) -> None:
+    # 09:30 CST == 01:30 UTC: the fill's market-local date is the session
+    # date even though its UTC date is the previous calendar day.
+    cn_open = datetime.combine(
+        ENTRY_SESSION, datetime.min.time(), tzinfo=UTC
+    ) + timedelta(hours=1, minutes=30)
+    cn_exit = datetime.combine(
+        EXIT_SESSION, datetime.min.time(), tzinfo=UTC
+    ) + timedelta(hours=1, minutes=30)
+    world.fill(
+        "exec-cn",
+        side=_side_entry(),
+        price_micros=10_000_000,
+        quantity=100,
+        effective_at=cn_open,
+    )
+    world.fill(
+        "exec-cnx",
+        side=_side_exit(),
+        price_micros=11_000_000,
+        quantity=100,
+        effective_at=cn_exit,
+        lot="lot-1",
+    )
+    world.finalizer.register_plan_line(world.plan_line("pl-cntime"))
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == (
+        "pl-cntime",
+    )
+    fact = world.finalizer.outcome_fact("pl-cntime")
+    assert fact.classification == "FILLED"
+    assert fact.entry_session == ENTRY_SESSION
+    assert fact.exit_session == EXIT_SESSION
+
+
+def test_publish_crash_before_finality_row_converges_on_retry(
+    world: _World,
+) -> None:
+    from sqlalchemy import text as _text
+
+    world.fill(
+        "exec-e",
+        side=_side_entry(),
+        price_micros=10_000_000,
+        quantity=100,
+        effective_at=ENTRY_TIME,
+    )
+    world.fee("exec-e", effective_at=ENTRY_TIME)
+    world.fill(
+        "exec-x",
+        side=_side_exit(),
+        price_micros=11_000_000,
+        quantity=100,
+        effective_at=EXIT_TIME,
+        lot="lot-1",
+    )
+    world.finalizer.register_plan_line(world.plan_line("pl-crash"))
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == (
+        "pl-crash",
+    )
+    # Simulate the crash window: the evidence record exists but the writer
+    # died before the local finality row was written.
+    with world.finalizer._engine.begin() as conn:
+        deleted = conn.execute(
+            _text(
+                "DELETE FROM finalized_plan_lines"
+                " WHERE plan_line_economic_contract_key = 'pl-crash'"
+            )
+        )
+    assert deleted.rowcount == 1
+    # Retry converges: the identical fact is adopted, not re-published.
+    assert world.finalizer.finalize_due(DUE, program=PROGRAM) == (
+        "pl-crash",
+    )
+    fact = world.finalizer.outcome_fact("pl-crash")
+    assert fact.classification == "FILLED"
+    record = world.evidence.get("outcome:pl-crash")
+    assert record.revision == 1
+    assert record.active_revision == 1
+    # A different fact under the same evidence id stays a typed conflict.
+    with world.finalizer._engine.begin() as conn:
+        conn.execute(
+            _text(
+                "DELETE FROM finalized_plan_lines"
+                " WHERE plan_line_economic_contract_key = 'pl-crash'"
+            )
+        )
+    from src.screening.offensive.v3.contracts import ExecutionRevisionKind
+
+    world.fill(
+        "exec-e",
+        side=_side_entry(),
+        price_micros=10_000_000,
+        quantity=100,
+        effective_at=ENTRY_TIME,
+        lot="lot-1",
+        revision=2,
+        revision_kind=ExecutionRevisionKind.BUSTED,
+    )
+    with pytest.raises(OutcomeFinalizerError) as excinfo:
+        world.finalizer.finalize_due(DUE, program=PROGRAM)
+    assert excinfo.value.code == "evidence_id_conflict"
