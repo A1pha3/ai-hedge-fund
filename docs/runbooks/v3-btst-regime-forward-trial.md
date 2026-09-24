@@ -171,7 +171,7 @@ expire by design once the world they pin moves.
 | Thu 09-24 (final spine night) | `.venv/bin/python .git/autodev/tmp-r278/probe_thursday_v5.py --mode tonight` | nine rows == ledger-frozen op-4b9490e2 matrix; spine 20/20 exhausted (R265 prediction) |
 | Fri/Sat/Sun 09-25/26/27 (holiday silence) | `.venv/bin/python .git/autodev/tmp-r280/probe_holiday.py --mode tonight --date <YYYYMMDD>` | single frozen nine-row form, byte-identical across the three nights (selftest valid across the 09-24 chain per its docstring) |
 | Mon 09-28 (first post-spine decide) | `.venv/bin/python .git/autodev/tmp-r274/probe_postspine.py --mode tonight` and `.venv/bin/python .git/autodev/tmp-r267/adjudicate_postspine_monday.py` | dual source; `WORLD_B_GATE_PRESENT` = chain gate applied, `WORLD_A_VERIFIED_OK` = out-of-spine pair landed (every following night advance rc=3 is then EXPECTED, not a new fault) |
-| 09-29 .. 10-13 nightly | `.venv/bin/python .git/autodev/tmp-r281/probe_holiday_oct.py --mode tonight --date <YYYYMMDD>` | 13-night dual-world frozen matrix (branch = advance rc); 10-09 = first-ever PREFLIGHT_OK rehearsal night; 10-13 = 000566 both-arm settlement (selftest has no cross-night validity claim — if red on the rebuild check, log the RED and go straight to `--mode tonight`) |
+| 09-29 .. 10-13 nightly | `.venv/bin/python .git/autodev/tmp-r281/probe_holiday_oct.py --mode tonight --date <YYYYMMDD>` | 13-night dual-world frozen matrix (branch = advance rc); 10-09 = first-ever PREFLIGHT_OK rehearsal night; 10-13 = 000566 both-arm settlement. Its selftest (T1-T6) is world-invariant across the whole span (R283 C3 verdict: every pair with signal ≥ 09-22 carries assessment ≥ 10-14, so no present or future pair can shift any advance-row frontier for bars ≤ 10-13; the wed-inserted 09-23 pair already survived a rebuild byte-equal) — a red inside the span is a TRUE anomaly: log it and still run `--mode tonight` |
 | 10-14 .. 10-16 | (no probe yet — derivation follows the T-5d discipline) | last_assessment = 1016 window end |
 
 Pre-chain go/no-go (19:00..23:04, recommended on trading nights):
@@ -185,7 +185,12 @@ remediation (a) = `git apply .git/autodev/tmp-r267/gate_a_proposal.diff` then
 `bash scripts/v3_trial_nightly.sh --selftest-once`; full option table and
 World A/B mechanics in `.git/autodev/tmp-r267/decision_memo_0928.md`.
 Not applied → World A: the 09-28 decide lands an out-of-spine pair and every
-night 09-29..10-13 advance fails rc=3 (loud but expected).
+night 09-29..10-13 advance fails rc=3 (loud but expected).  This deadline
+covers remediation (a) ONLY.  The two further correction candidates — the
+M3/B3 two-hop evidence seam (R262 adjudicator single-hop assumption) and the
+settle-preflight flat-after-exit shape predicate — are POST-window items
+(after 10-13/10-16; their adjudicator sha256 baselines cannot be changed
+mid-campaign) and carry no 09-28 deadline.
 
 ## Tests
 
