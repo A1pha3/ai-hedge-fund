@@ -154,6 +154,39 @@ The future headline contract is:
 
 `BROKER_CONFIRMED` requires a separate, non-reused real forward Trial.
 
+## The nightly adjudication calendar (2026-09-24 .. 2026-10-16)
+
+Registered 2026-09-24 (R283) after the R279-R282 pre-registrations; probes are
+frozen files under `.git/autodev/tmp-r*/` (sha-pinned in the autodev ledger;
+never edit in place — fixes ship as new renamed files, R275-R282 precedent).
+The nine-stage chain itself is cron-driven (`daily_daemon.sh` 23:05 →
+`scripts/v3_trial_nightly.sh`, per-stage JSONL in
+`logs/cron/v3_nightly_history.jsonl`).  Each night's verdict is ONE read-only
+command after that night's chain: exit 0 = adjudicated, 1 = loud RED
+(highest-priority fact), 2 = premature.  Selftests are declare-time only and
+expire by design once the world they pin moves.
+
+| Night(s) | Command (after the 23:05 chain) | Exit 0 shape |
+|---|---|---|
+| Thu 09-24 (final spine night) | `.venv/bin/python .git/autodev/tmp-r278/probe_thursday_v5.py --mode tonight` | nine rows == ledger-frozen op-4b9490e2 matrix; spine 20/20 exhausted (R265 prediction) |
+| Fri/Sat/Sun 09-25/26/27 (holiday silence) | `.venv/bin/python .git/autodev/tmp-r280/probe_holiday.py --mode tonight --date <YYYYMMDD>` | single frozen nine-row form, byte-identical across the three nights (selftest valid across the 09-24 chain per its docstring) |
+| Mon 09-28 (first post-spine decide) | `.venv/bin/python .git/autodev/tmp-r274/probe_postspine.py --mode tonight` and `.venv/bin/python .git/autodev/tmp-r267/adjudicate_postspine_monday.py` | dual source; `WORLD_B_GATE_PRESENT` = chain gate applied, `WORLD_A_VERIFIED_OK` = out-of-spine pair landed (every following night advance rc=3 is then EXPECTED, not a new fault) |
+| 09-29 .. 10-13 nightly | `.venv/bin/python .git/autodev/tmp-r281/probe_holiday_oct.py --mode tonight --date <YYYYMMDD>` | 13-night dual-world frozen matrix (branch = advance rc); 10-09 = first-ever PREFLIGHT_OK rehearsal night; 10-13 = 000566 both-arm settlement (selftest has no cross-night validity claim — if red on the rebuild check, log the RED and go straight to `--mode tonight`) |
+| 10-14 .. 10-16 | (no probe yet — derivation follows the T-5d discipline) | last_assessment = 1016 window end |
+
+Pre-chain go/no-go (19:00..23:04, recommended on trading nights):
+`.venv/bin/python .git/autodev/tmp-r283/pre_chain_gonogo.py --mode tonight` —
+moves the one irreversible failure (trading-day readiness manifest absent →
+`trading_day_no_manifest` burns the session via NO_RUN) from the 23:05 loud
+red to an actionable 21:00 NO-GO (check / re-run the 18:00 daemon v2 chain).
+
+Owner decision pending — deadline 09-28 23:05, before that night's chain:
+remediation (a) = `git apply .git/autodev/tmp-r267/gate_a_proposal.diff` then
+`bash scripts/v3_trial_nightly.sh --selftest-once`; full option table and
+World A/B mechanics in `.git/autodev/tmp-r267/decision_memo_0928.md`.
+Not applied → World A: the 09-28 decide lands an out-of-spine pair and every
+night 09-29..10-13 advance fails rc=3 (loud but expected).
+
 ## Tests
 
 ```
