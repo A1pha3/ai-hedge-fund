@@ -159,7 +159,8 @@ The future headline contract is:
 Registered 2026-09-24 (R283) after the R279-R282 pre-registrations; probes are
 frozen files under `.git/autodev/tmp-r*/` (sha-pinned in the autodev ledger;
 never edit in place — fixes ship as new renamed files, R275-R282 precedent).
-The nine-stage chain itself is cron-driven (`daily_daemon.sh` 23:05 →
+The nine-stage chain itself is cron-driven (`daily_daemon.sh` 22:00 since
+R286 2026-09-25, owner-requested; was 23:05 →
 `scripts/v3_trial_nightly.sh`, per-stage JSONL in
 `logs/cron/v3_nightly_history.jsonl`).  Each night's verdict is ONE read-only
 command after that night's chain: exit 0 = adjudicated, 1 = loud RED
@@ -177,7 +178,7 @@ does not consult the selftest (its only calendar read is the T3 line).  The
 oct probe and the go/no-go sentinel read no calendar file at all, so the
 "red inside the oct span is a TRUE anomaly" rule is unaffected.
 
-| Night(s) | Command (after the 23:05 chain) | Exit 0 shape |
+| Night(s) | Command (after the 22:00 chain) | Exit 0 shape |
 |---|---|---|
 | Thu 09-24 (final spine night) | `.venv/bin/python .git/autodev/tmp-r278/probe_thursday_v5.py --mode tonight` | nine rows == ledger-frozen op-4b9490e2 matrix; spine 20/20 exhausted (R265 prediction) |
 | Fri/Sat/Sun 09-25/26/27 (holiday silence) | `.venv/bin/python .git/autodev/tmp-r280/probe_holiday.py --mode tonight --date <YYYYMMDD>` | single frozen nine-row form, byte-identical across the three nights (selftest valid across the 09-24 chain per its docstring) |
@@ -190,9 +191,12 @@ Pre-chain go/no-go (19:00..23:04, trading nights): the NIGHTLY sentinel
 `.venv/bin/python .git/autodev/tmp-r285/pre_chain_gonogo_nightly.py --mode
 tonight` (sha256 45eeae97…, `--date` defaults to today) moves the one
 irreversible failure (trading-day readiness manifest absent →
-`trading_day_no_manifest` burns the session via NO_RUN) from the 23:05 loud
+`trading_day_no_manifest` burns the session via NO_RUN) from the 22:00 loud
 red to an actionable 21:00 NO-GO (check / re-run the 18:01 daemon v2
-pipeline → `scripts/run_daily_pipeline.py`).  Exit 0 = GO; 1 = NO-GO
+pipeline → `scripts/run_daily_pipeline.py`).  The frozen sentinel window
+(19:00..23:04) needs no edit for the R286 move: pre-chain runs give the
+normal GO/NO-GO verdict, and post-22:00 runs self-classify as typed
+`chain_already_ran` (or catch a silently-missed chain as NO-GO — useful).  Exit 0 = GO; 1 = NO-GO
 (blocking: G1 today's manifest present + `trade_date` equal + healthy /
 sha10 zero-drift / spine 20 last 09-24 / decisions exactly 40 — growth of
 either invariant means the gate was bypassed); 3 = typed (outside window /
@@ -212,7 +216,7 @@ session (prompt below).  Mitigation until then: the standing 2-hourly
 autodev automation fires at 20:30 on 09-28 — inside the sentinel window and
 with write authority.  That session MUST run the nightly sentinel FIRST
 (reachable from the r285 memory / this section) and, on NO-GO, remediate per
-the report (re-run the v2 pipeline so the manifest lands before 23:05)
+the report (re-run the v2 pipeline so the manifest lands before 22:00)
 instead of merely reporting.
 
 Owner automation prompt (finalized 2026-09-25; create with cron `0 21 * * *`
