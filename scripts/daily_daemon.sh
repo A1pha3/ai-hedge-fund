@@ -28,9 +28,11 @@
 #      与 pid 文件。生产默认 (环境变量未设) 行为不变。
 #
 # 双触发调度 (2026-08-28 R54 Op2): 每天 18:01 v2 每日管道 +
-# 23:05 v3 Trial 夜间运维链 (scripts/v3_trial_nightly.sh: bar 刷新 →
+# 22:00 v3 Trial 夜间运维链 (scripts/v3_trial_nightly.sh: bar 刷新 →
 # decide 今日会话 → finalize-missed)。两触发互相独立, 各自失败不波及对方。
-# 已知边界 (v1 同语义): 机器休眠/关机错过触发点不补跑。
+# 时刻史: 夜链原 23:05, 2026-09-25 R286 应 owner 请求提前至 22:00 (晚间检查
+# 不再熬夜; seal 截止为北京午夜, 提前只增余量)。已知边界 (v1 同语义):
+# 机器休眠/关机错过触发点不补跑。
 #
 # 用法 (在项目目录):
 #   nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &
@@ -52,8 +54,8 @@ TRIGGER_HH="${DAEMON_TRIGGER_HH:-18}"
 TRIGGER_MM="${DAEMON_TRIGGER_MM:-1}"
 RESEARCH_HH="${DAEMON_RESEARCH_HH:-18}"
 RESEARCH_MM="${DAEMON_RESEARCH_MM:-30}"
-NIGHT_HH="${DAEMON_NIGHT_HH:-23}"
-NIGHT_MM="${DAEMON_NIGHT_MM:-5}"
+NIGHT_HH="${DAEMON_NIGHT_HH:-22}"
+NIGHT_MM="${DAEMON_NIGHT_MM:-0}"
 
 cd "$REPO" || { echo "cd fail" >&2; exit 80; }
 
@@ -208,7 +210,7 @@ fi
 find logs/cron -name 'pipeline_*.log' -mtime +90 -delete 2>/dev/null
 
 while true; do
-    # 三触发取最早 (18:01 v2 管道 / 18:30 研究数据刷新 / 23:05 v3 夜间链)
+    # 三触发取最早 (18:01 v2 管道 / 18:30 研究数据刷新 / 22:00 v3 夜间链)
     now=$(date +%s)
     S_PIPE=$(next_trigger_seconds "$now" "$TRIGGER_HH" "$TRIGGER_MM")
     S_RESEARCH=$(next_trigger_seconds "$now" "$RESEARCH_HH" "$RESEARCH_MM")

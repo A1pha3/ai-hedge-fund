@@ -3,7 +3,7 @@
 #
 # 由 daily_daemon.sh 的 18:30 触发点调用 (也可手动单跑):
 #   1. bars      — 权威研究面板续传 (scripts/btst_court_fetch.py, 幂等跳过已有日;
-#                  23:05 v3 夜间链的 fetch 阶段保持不动, 本阶段只是把新鲜度提前到
+#                  夜间 v3 链 (22:00, R286 前为 23:05) 的 fetch 阶段保持不动, 本阶段只是把新鲜度提前到
 #                  晚间研究时段)
 #   2. flow_backfill — 资金流缺口自愈 (scripts/flow_backfill_remediate.py, R232
 #                  Op1: 哨兵 detect→plan→heal→prove 闭环; 停牌复牌票掉出候选集
@@ -75,7 +75,7 @@ printf '%s\n' "$OUT" | tail -5
 if [ "$rc" -eq 0 ]; then
     record "bars" 0 "ok"
 else
-    echo "[$(date '+%F %T')] [research-refresh] bars 续传失败 rc=$rc (23:05 夜链将重试; 明晨研究面可能陈旧)"
+    echo "[$(date '+%F %T')] [research-refresh] bars 续传失败 rc=$rc (22:00 夜链将重试; 明晨研究面可能陈旧)"
     record "bars" "$rc" "bars_fetch_failed"
     FAILS=$((FAILS + 1))
 fi

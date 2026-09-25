@@ -5,7 +5,8 @@
 # outcome — plan-line 幂等注册 + 到期 outcome 终结化)
 #
 # runbook 权威日度序列 (docs/runbooks/v3-trial-launch.md 「日度驱动」) 的自动化,
-# 由 daily_daemon.sh 的 23:05 触发点串行调用 (也可手动单跑):
+# 由 daily_daemon.sh 的 22:00 触发点串行调用 (2026-09-25 R286 前为 23:05;
+# 也可手动单跑):
 #
 # 八阶段 (顺序执行, 单阶段失败不中止后续, 整体 rc = 失败阶段数):
 #   1. fetch    — bar 源幂等续传 (scripts/btst_court_fetch.py, runbook 2b 前置)
@@ -17,7 +18,8 @@
 #                 后本阶段 skip; 首夜 crash 重试若异时刻重放会 seed_conflict
 #                 (typed, 只记失败不停链) — decide 复用首播观察照常收敛。
 #   3. decide   — 今日信号会话决策 (v3_trial_session.py decide --execute)
-#                 门: 本地时刻 >= 23:00 (decide 窗 15:00 UTC 开) 且今日
+#                 门: 本地时刻 >= 21:30 (R286 前为 23:00=15:00 UTC; 随链
+#                 时刻 23:05→22:00 同批前移, 24h 窗语义不变) 且今日
 #                 readiness manifest 在位; 缺一为 skipped 记录而非失败 —
 #                 decide 窗口只开 24h, 错过即由 finalize-missed 走 NO_RUN,
 #                 绝不回头补 decide (R41 前向唯序纪律)。R57 三分类: 『无
@@ -113,7 +115,9 @@ BAR_SOURCE="${V3N_BAR_SOURCE:-$REPO/data/research/btst_court/raw/daily}"
 DATA_DIR="${V3N_DATA_DIR:-$REPO/data}"
 REPORTS_DIR="${V3N_REPORTS_DIR:-$REPO/data/reports}"
 HISTORY="${V3N_HISTORY:-$REPO/logs/cron/v3_nightly_history.jsonl}"
-DECIDE_GATE="${V3N_DECIDE_GATE:-2300}"
+# decide 双门开窗: 链 22:00 触发 (R286, 原 23:05) 需窗先开; 21:30 给手动
+# 早跑留余量, 距 A 股收盘 15:00/manifest 18:01 均有数小时数据 settled 期
+DECIDE_GATE="${V3N_DECIDE_GATE:-2130}"
 NOW_HHMM="${V3N_NOW_HHMM:-$(date +%H%M)}"
 TODAY_COMPACT="${V3N_TODAY:-$(date +%Y%m%d)}"
 TODAY_DASH="${TODAY_COMPACT:0:4}-${TODAY_COMPACT:4:2}-${TODAY_COMPACT:6:2}"
@@ -482,7 +486,7 @@ else
     FAILS=$((FAILS + 1))
 fi
 
-# ---- seed/decide 共用双门: decide 窗口 (23:00 北京后) + 今日 manifest 在位 ----
+# ---- seed/decide 共用双门: decide 窗口 (21:30 北京后, R286 前为 23:00) + 今日 manifest 在位 ----
 MANIFEST="$REPORTS_DIR/daily_action_readiness_${TODAY_COMPACT}.json"
 # 10# 强制十进制: 00-09 时段的 HHMM 前导零否则落 bash 八进制报错语义
 if [ "$((10#$NOW_HHMM))" -lt "$((10#$DECIDE_GATE))" ]; then
