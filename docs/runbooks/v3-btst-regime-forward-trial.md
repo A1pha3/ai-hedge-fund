@@ -265,6 +265,35 @@ by comparing the LAST 9 rows to HOLIDAY_MATRIX (the 23:15 automation carries
 this interpretation).  09-26/27 remain single-run nights.  Do not run
 `--selftest-once` at production defaults again before 10-16.
 
+First-fire red-path playbook (R287 C2, op-81069917, 2026-09-25 — frozen in
+the ledger; the 22:30 standing autodev session is tonight's designated
+responder because the 22:15 automation's loud-red exit says "待 autodev
+会话处置").  Evaluate in order, mechanically, from
+`logs/cron/v3_nightly_history.jsonl` + `pgrep -f v3_trial_nightly`:
+
+1. **WAIT** — a chain process is in flight: re-check in 10 minutes.
+2. **NORMAL** — history == 286 AND the 2026-09-25 segment is 18 rows with
+   the LAST 9 == HOLIDAY_MATRIX (seed/decide `skipped_no_manifest`): the
+   chain is fine.  If the 22:15 automation never ran, record that only.
+3. **MODE_A_RETRIGGER** — history == 277 AND the day segment is exactly the
+   9 midday rows (seed/decide `skipped_gate_closed`) AND no chain in flight
+   AND local clock in [21:30, 24:00) AND this session has not triggered
+   tonight → run `bash scripts/v3_trial_nightly.sh` ONCE from the repo root
+   (byte-equal to the daemon's `run_nightly`; the script header sanctions
+   manual single runs), then re-run
+   `.venv/bin/python .git/autodev/tmp-r280/probe_holiday.py --mode tonight
+   --date 20260925` and re-apply the 18-row special case (expect NORMAL).
+   The clock floor is load-bearing: before 21:30 (DECIDE_GATE) a manual run
+   produces seed/decide `skipped_gate_closed` rows — the exact 12:09 shape
+   — permanently polluting the day form.  MODE_A converges to the
+   pre-registered world (277+9 = 286 total / day 18 / last-9 holiday form,
+   R285 C2 baseline) with zero new special cases — unlike the 12:09
+   incident, which appended off-form rows and CREATED one.  Log start/end
+   times of any manual trigger.
+4. **MODE_B_FREEZE** — anything else (partial rows, off-form rows, second
+   trigger, clock outside the window): append nothing, rerun nothing,
+   leave diagnosis to the morning, report loudly.
+
 ## Tests
 
 ```
