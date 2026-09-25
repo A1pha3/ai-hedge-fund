@@ -166,6 +166,17 @@ command after that night's chain: exit 0 = adjudicated, 1 = loud RED
 (highest-priority fact), 2 = premature.  Selftests are declare-time only and
 expire by design once the world they pin moves.
 
+Note (R284, 2026-09-25): probe_holiday's selftest T3 additionally pins the
+calendar tail (`dates[-1] == "20261222"`).  The authoritative calendar is a
+forward window — `refresh_authoritative_trade_calendar`
+(src/screening/offensive/daily_action.py) writes sessions in
+`[20200101, refresh-day + 90d]` — so that pin deterministically expires at the
+first post-freeze refresh (2026-09-24 22:43 +90d → tail 20261223).  A T3 red
+there is designed expiry, not an anomaly: T1/T2 stay green and `--mode tonight`
+does not consult the selftest (its only calendar read is the T3 line).  The
+oct probe and the go/no-go sentinel read no calendar file at all, so the
+"red inside the oct span is a TRUE anomaly" rule is unaffected.
+
 | Night(s) | Command (after the 23:05 chain) | Exit 0 shape |
 |---|---|---|
 | Thu 09-24 (final spine night) | `.venv/bin/python .git/autodev/tmp-r278/probe_thursday_v5.py --mode tonight` | nine rows == ledger-frozen op-4b9490e2 matrix; spine 20/20 exhausted (R265 prediction) |
