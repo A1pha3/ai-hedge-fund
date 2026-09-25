@@ -185,11 +185,51 @@ oct probe and the go/no-go sentinel read no calendar file at all, so the
 | 09-29 .. 10-13 nightly | `.venv/bin/python .git/autodev/tmp-r281/probe_holiday_oct.py --mode tonight --date <YYYYMMDD>` | 13-night dual-world frozen matrix (branch = advance rc); 10-09 = first-ever PREFLIGHT_OK rehearsal night; 10-13 = 000566 both-arm settlement. Its selftest (T1-T6) is world-invariant across the whole span (R283 C3 verdict: every pair with signal ≥ 09-22 carries assessment ≥ 10-14, so no present or future pair can shift any advance-row frontier for bars ≤ 10-13; the wed-inserted 09-23 pair already survived a rebuild byte-equal) — a red inside the span is a TRUE anomaly: log it and still run `--mode tonight` |
 | 10-14 .. 10-16 | (no probe yet — derivation follows the T-5d discipline) | last_assessment = 1016 window end |
 
-Pre-chain go/no-go (19:00..23:04, recommended on trading nights):
-`.venv/bin/python .git/autodev/tmp-r283/pre_chain_gonogo.py --mode tonight` —
-moves the one irreversible failure (trading-day readiness manifest absent →
+Pre-chain go/no-go (19:00..23:04, trading nights): the NIGHTLY sentinel
+(R285 C1, op-ea5dcbda, 2026-09-25)
+`.venv/bin/python .git/autodev/tmp-r285/pre_chain_gonogo_nightly.py --mode
+tonight` (sha256 45eeae97…, `--date` defaults to today) moves the one
+irreversible failure (trading-day readiness manifest absent →
 `trading_day_no_manifest` burns the session via NO_RUN) from the 23:05 loud
-red to an actionable 21:00 NO-GO (check / re-run the 18:00 daemon v2 chain).
+red to an actionable 21:00 NO-GO (check / re-run the 18:01 daemon v2
+pipeline → `scripts/run_daily_pipeline.py`).  Exit 0 = GO; 1 = NO-GO
+(blocking: G1 today's manifest present + `trade_date` equal + healthy /
+sha10 zero-drift / spine 20 last 09-24 / decisions exactly 40 — growth of
+either invariant means the gate was bypassed); 3 = typed (outside window /
+non-session day per `data/reports/trade_calendar.json` / chain already ran
+— report verbatim, NOT a NO-GO).  The zero-byte WAL sidecars left by the
+09-25 12:09 verification run are benign residue (warning only); any
+non-zero `-wal` is blocking (R35 resurrection hazard: consumer view ≠ file
+bytes).  A dirty git tree is a warning, not a blocker.  The 0924 one-night
+predecessor `tmp-r283/pre_chain_gonogo.py` is retired (pinned to 0924
+constants; its selftest T2 expired by design once the 09-24 chain ran —
+same designed-expiry family as probe_holiday T3).
+
+Dispatch note (R285, 2026-09-25): scheduled ZCode sessions cannot create
+scheduled tasks (no CronCreate — framework wall, hit again on 09-25), so a
+dedicated 21:00 automation still requires an owner-initiated interactive
+session (prompt below).  Mitigation until then: the standing 2-hourly
+autodev automation fires at 20:30 on 09-28 — inside the sentinel window and
+with write authority.  That session MUST run the nightly sentinel FIRST
+(reachable from the r285 memory / this section) and, on NO-GO, remediate per
+the report (re-run the v2 pipeline so the manifest lands before 23:05)
+instead of merely reporting.
+
+Owner automation prompt (finalized 2026-09-25; create with cron `0 21 * * *`
+from an INTERACTIVE session only): "你是仓库
+/Volumes/mini_matrix/github/a1pha3/quant/ai-hedge-fund-fork 的 21:00 链前
+go/no-go 哨兵执行员。先 cd 到仓库根目录。铁律：全程只读——绝不修改仓库文件、
+绝不 git 写操作、绝不改 .git/autodev/tmp-r*/ 冻结探针。第一步 sha 核验：
+`shasum -a 256 .git/autodev/tmp-r285/pre_chain_gonogo_nightly.py` 须等于
+45eeae970839700db0985014c93975ac635ac15e9d1266feb3eae13a728178d6，不恰等则
+响亮报告并停止。第二步执行 `.venv/bin/python
+.git/autodev/tmp-r285/pre_chain_gonogo_nightly.py --mode tonight`。第三步判
+读：exit 0=GO（引用 GO 行与 G1/G3 关键行）；exit 1=NO-GO 响亮红（引用阻断明
+细与补救指路：18:01 v2 管道 scripts/run_daily_pipeline.py、
+logs/cron/status_history.jsonl、logs/.daily_daemon.pid；写明"本运行未做任何
+变更，待 autodev 会话处置"）；exit 3=typed 原样报告（non_session_day=假期正
+常跳过；chain_already_ran=白天跑过链，留 23:15 裁决；outside_window=时钟异
+常）。固定格式：日期/sha 核验/命令/退出码/关键输出原文/结论一行。"
 
 Owner decision — RESOLVED 2026-09-25, ahead of the 09-28 23:05 deadline.
 Remediation (a) — the chain-level spine-membership gate on the decide stage
