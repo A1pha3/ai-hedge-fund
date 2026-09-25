@@ -564,6 +564,54 @@ if [ -n "$GATE_REASON" ]; then
     fi
 else
     echo "[$(date '+%F %T')] [v3-nightly] === 阶段 decide: $TODAY_DASH ==="
+    # ---- R267 链级门: spine 成员预检 (post-spine 毒 pair 防线, owner 批准后 apply) ----
+    # R266 Op1 PoC 实证: decide 路径零 spine 成员检查 (R45 只拦 NO_RUN 终态 /
+    # is_enrolled 零消费点 / R32 只查全 spine 非空), 今日 ∉ expected_sessions 时
+    # decide 仍全程走通并落 spine 外 pair (绿记录中毒), 同夜起 advance 枚举器
+    # rc=3 pair_enumeration_failed 永久红 → 全持仓出场驱动停摆 (宪法 #9 义务搁浅)。
+    # 本门只拦链面 stage 3: 今日 ∈ spine → 既有语义逐字节不变 (五夜裁决链
+    # 09-21..24 全在 spine, 零干扰); 今日 ∉ spine → 绿跳过 skipped_post_spine
+    # (decide 面设计性终点; 错过会话的官方出口仍是 finalize-missed, R41 前向
+    # 唯序); spine 缺失/查询失败 → spine_unresolved rc=4 fail-closed (绝不静默
+    # 当作未注册, P2-1 纪律)。谓词与 advance 枚举器同源 (expected_sessions
+    # WHERE research_program_id), 冷读 immutable=1 零写痕。
+    SPINE_HIT=$("$PY" - "$TRIAL_ROOT/spine.sqlite3" "$TODAY_DASH" "$RESEARCH_PROGRAM" <<'PYSPINE'
+import sqlite3
+import sys
+from pathlib import Path
+
+spine_db, session, program = sys.argv[1], sys.argv[2], sys.argv[3]
+if not Path(spine_db).is_file():
+    print("spine missing", file=sys.stderr)
+    raise SystemExit(3)
+conn = sqlite3.connect(f"file:{spine_db}?mode=ro&immutable=1", uri=True)
+try:
+    row = conn.execute(
+        "SELECT 1 FROM expected_sessions"
+        " WHERE signal_session = ? AND research_program_id = ?",
+        (session, program),
+    ).fetchone()
+except sqlite3.OperationalError as exc:
+    print(exc, file=sys.stderr)
+    raise SystemExit(3)
+finally:
+    conn.close()
+raise SystemExit(0 if row else 1)
+PYSPINE
+    )
+    SPINE_RC=$?
+    SPINE_OK=1
+    if [ "$SPINE_RC" -eq 1 ]; then
+        echo "[$(date '+%F %T')] [v3-nightly] decide 跳过: 今日 $TODAY_DASH ∉ spine expected_sessions (post-spine; 会话真相前向唯序, 官方出口 finalize-missed)"
+        record "decide" 0 "skipped_post_spine"
+        SPINE_OK=0
+    elif [ "$SPINE_RC" -ne 0 ]; then
+        echo "[$(date '+%F %T')] [v3-nightly] decide 失败: spine 成员预检不可用 rc=$SPINE_RC ($TRIAL_ROOT/spine.sqlite3) — fail-closed"
+        record "decide" 4 "spine_unresolved"
+        FAILS=$((FAILS + 1))
+        SPINE_OK=0
+    fi
+    if [ "$SPINE_OK" -eq 1 ]; then
     OUT=$("$PY" "$TRIAL_CLI" decide \
         --identity-dir "$IDENTITY_DIR" \
         --trial-root "$TRIAL_ROOT" \
@@ -584,6 +632,7 @@ else
         echo "[$(date '+%F %T')] [v3-nightly] decide 类型化拒绝 rc=$rc code=${CODE:-unknown}"
         record "decide" "$rc" "${CODE:-decide_failed}"
         FAILS=$((FAILS + 1))
+    fi
     fi
 fi
 

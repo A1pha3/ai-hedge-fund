@@ -191,17 +191,35 @@ moves the one irreversible failure (trading-day readiness manifest absent →
 `trading_day_no_manifest` burns the session via NO_RUN) from the 23:05 loud
 red to an actionable 21:00 NO-GO (check / re-run the 18:00 daemon v2 chain).
 
-Owner decision pending — deadline 09-28 23:05, before that night's chain:
-remediation (a) = `git apply .git/autodev/tmp-r267/gate_a_proposal.diff` then
-`bash scripts/v3_trial_nightly.sh --selftest-once`; full option table and
-World A/B mechanics in `.git/autodev/tmp-r267/decision_memo_0928.md`.
-Not applied → World A: the 09-28 decide lands an out-of-spine pair and every
-night 09-29..10-13 advance fails rc=3 (loud but expected).  This deadline
-covers remediation (a) ONLY.  The two further correction candidates — the
-M3/B3 two-hop evidence seam (R262 adjudicator single-hop assumption) and the
-settle-preflight flat-after-exit shape predicate — are POST-window items
-(after 10-13/10-16; their adjudicator sha256 baselines cannot be changed
-mid-campaign) and carry no 09-28 deadline.
+Owner decision — RESOLVED 2026-09-25, ahead of the 09-28 23:05 deadline.
+Remediation (a) — the chain-level spine-membership gate on the decide stage
+(`.git/autodev/tmp-r267/gate_a_proposal.diff`, option table and World A/B
+mechanics in `.git/autodev/tmp-r267/decision_memo_0928.md`) — was applied
+2026-09-25 under the owner's standing execution delegation ("这些事都你来做…
+授权的"; apply-verified at HEAD, `bash -n` green, `--selftest-once` green,
+committed same day).  The 09-28 night therefore now EXPECTS the decide row
+`skipped_post_spine` and adjudicator exit 0 `WORLD_B_GATE_PRESENT`; the
+out-of-spine poison pair can no longer land.  Holiday nights 09-25..27 are
+byte-identical (the gate lives only inside the manifest-present decide
+branch).  Until 09-28 23:05 the change stays revertable with a single
+`git revert` of the application commit.  The deadline covered remediation
+(a) ONLY.  The two further correction candidates — the M3/B3 two-hop
+evidence seam (R262 adjudicator single-hop assumption) and the
+settle-preflight flat-after-exit shape predicate — are still POST-window
+items (after 10-13/10-16; their adjudicator sha256 baselines cannot be
+changed mid-campaign) and carry no deadline.
+
+Incident note (R284, 2026-09-25 12:09, pre-registered multi-run night):
+`--selftest-once` is a hermetic injection face only WITH `V3N_*` overrides;
+at production defaults it RUNS THE REAL CHAIN.  The post-apply verification
+run appended nine extra 2026-09-25 rows to `v3_nightly_history.jsonl`
+(seed/decide `skipped_gate_closed` — the decide window is closed at noon;
+the other seven rows in frozen shapes).  The trial world was untouched
+(spine/decisions/evidence mtimes unchanged; advance same-window replay
+idempotent; tripwires green).  09-25 is therefore an 18-row night: adjudicate
+by comparing the LAST 9 rows to HOLIDAY_MATRIX (the 23:15 automation carries
+this interpretation).  09-26/27 remain single-run nights.  Do not run
+`--selftest-once` at production defaults again before 10-16.
 
 ## Tests
 
