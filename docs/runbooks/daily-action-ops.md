@@ -122,6 +122,41 @@ sha256 `994d1b4a68bb7c2bc06d077d8ae879a5f9dc2853c2365e9de099d500e9f1a45a`）：
   门是真谓词非恒开；真实世界零写痕。
 - **n 投影基线**：09-24 收 n=16 → 结算映射后 n=24 → 10 月中旬窗 n≥30。
 
+## v2 结算三夜机械裁决（2026-09-26 R297 冻结，op-3a2e5c5d）
+
+R288 注册的出场映射（09-17 批×4→**10-08** / 09-21 批×2→**10-12** /
+09-22 批×2→**10-13**，56.5% 权重）此前只是基线、无机械裁决器——结算夜若
+21:30 daily-auto 失败/滑单/停牌未结，n 计数照常向 24 推进（n≥30 门不报），
+经济劣化静默。裁决器
+`.venv/bin/python .git/autodev/tmp-r297/probe_v2_settlement.py`
+（sha256 `7b64a62fd87e2fe4acdaecc2bc45864f0d29f39d3b44bd5ac3b9e13ed821abd3`，
+不等=武器被改=真红不处置）：
+
+- **触发者**：结算夜（10-08/10-12/10-13）22:30 双小时驱动器班次响应者：
+  `--mode tonight --date <当日紧凑日期>`。
+- **退出码**：`0`=结算事实裁决全绿（逐笔 state=closed / exit_date 恰等注册
+  出场日 / forced_exit_target_date 恰等 / raw_exit_price==court 未复权 open
+  交叉核对〔16/16 历史 closed 全 MATCH 验证〕/ closed 计数 16→20/22/24 /
+  估值行在场+守恒）；`1`=响亮红逐项点名——先查 21:30 daily-auto 是否仍在飞
+  （`tail ~/Library/Logs/ai-hedge-fund/daily_auto.out.log`），在飞等 10 分钟
+  重跑一次，仍红=响亮报告待处置；`2`=premature（非注册结算夜或当日 22:00
+  前）；`3`=fail-closed 世界形态漂移（最高优先级）。
+- **映射漂移守卫**（结算周内可随时跑）：`--mode preflight`——生产单一实现
+  （`TradingSessionCalendar.nth_holding_session`）推导逐格恰等冻结映射 /
+  8 仓 open 且 exit_* NULL / 未注册 open 仓不撞结算夜 / closed==16 / 权重
+  0.5650。
+- **精确日期映射的源级前提**（R297 复核）：16/16 历史 closed
+  exit_date==forced_exit_target_date 零例外；`armed_at`/`exit_line` 全库零
+  非空；尾随止损（`src/screening/offensive/exit_policy.py`，activation
+  +10%/ATR×2.5）为 research/shadow only，生产日链不 import——任何偏离映射
+  的出场事实都是真红，响亮不处置。
+- **七形态演练证据**（drill_c2.py，/tmp 台账副本，账本可重验）：D1 GREEN
+  恰当结算+估值在场守恒；D2 结算缺席（仓仍 open）/ D3 滑单晚出（exit_date
+  10-09）/ D4 未注册早退+计数破 / D5 估值守恒破 / D6 估值行缺席 /
+  D7 出场价非正——6/6 RED 逐项点名。
+- **铁律**：探针只读零写；RED 不处置（响应者零权限，任何动作=新证据世代=
+  owner 决策）；n≥30 门经济消费仍以仪表 ea4526aa 为准（本探针只裁结算事实）。
+
 ## 假日数据形态注册（2026-09-26 R295 源级定谳，op-8936037b）
 
 `daily_20260925.csv` 缺席**不是缺口**，是假日设计形态——「今晚链 stage-1
