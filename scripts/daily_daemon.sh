@@ -31,8 +31,16 @@
 # 22:00 v3 Trial 夜间运维链 (scripts/v3_trial_nightly.sh: bar 刷新 →
 # decide 今日会话 → finalize-missed)。两触发互相独立, 各自失败不波及对方。
 # 时刻史: 夜链原 23:05, 2026-09-25 R286 应 owner 请求提前至 22:00 (晚间检查
-# 不再熬夜; seal 截止为北京午夜, 提前只增余量)。已知边界 (v1 同语义):
-# 机器休眠/关机错过触发点不补跑。
+# 不再熬夜; seal 截止为北京午夜, 提前只增余量)。已知边界 (R304 收口其一):
+# 机器整日关机错过不补跑; 同日休眠/阻塞错过自 R304 起由 due_kinds 补跑
+# (跨午夜不回补, 次日语义由次日槽承担)。
+#
+# 错过触发补跑 catch-up (2026-10-06 R304): R303 实锤 0930 (TCC 10/10
+# gave_up) / 1004 (TCC 8 连败 22:01 迟自愈) 两夜 run_once 阻塞重试越过
+# 22:00 夜链触发点后主循环直睡次日 → 当晚 v3 夜链整夜被吞; 1005 休眠
+# 冻结式计时同族。修复: 每轮醒来先消费"今日已到点但未消费"的全部触发
+# 槽 (pipe 18:01 → research 18:30 → nightly 22:00), 每 kind 每日至多一次
+# (状态戳先落再分发), sleep_chunked 改墙钟目标判定 (休眠唤醒立即返回)。
 #
 # 用法 (在项目目录):
 #   nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &
@@ -56,13 +64,16 @@ RESEARCH_HH="${DAEMON_RESEARCH_HH:-18}"
 RESEARCH_MM="${DAEMON_RESEARCH_MM:-30}"
 NIGHT_HH="${DAEMON_NIGHT_HH:-22}"
 NIGHT_MM="${DAEMON_NIGHT_MM:-0}"
+NIGHTLY_SCRIPT="${DAEMON_NIGHTLY:-scripts/v3_trial_nightly.sh}"
+RESEARCH_SCRIPT="${DAEMON_RESEARCH:-scripts/research_data_refresh.sh}"
+STATE_DIR="${DAEMON_STATE_DIR:-$REPO/logs}"
 
 cd "$REPO" || { echo "cd fail" >&2; exit 80; }
 
 # ---- selftest 模式判定 (必须先于生产锁: selftest 绝不触碰锁/pid) ----
 SELFTEST=0
 case "${1:-}" in
-    --selftest-once|--print-config|--selftest-next-trigger|--selftest-dispatch) SELFTEST=1 ;;
+    --selftest-once|--print-config|--selftest-next-trigger|--selftest-dispatch|--selftest-due|--selftest-catchup) SELFTEST=1 ;;
 esac
 
 # ---- 调度数学: 纯 bash (R54: 不依赖应用解释器) ----
@@ -76,6 +87,49 @@ next_trigger_seconds() {
     d=$(( tgt - cur ))
     [ "$d" -le 0 ] && d=$(( d + 86400 ))
     echo "$d"
+}
+
+# ---- R304: 错过触发补跑 (catch-up) ----
+trigger_passed_today() {  # $1=now_epoch $2=hh $3=mm → 0=今日已到点
+    local h m s cur tgt
+    read -r h m s <<< "$(date -r "$1" '+%H %M %S')"
+    cur=$(( 10#$h * 3600 + 10#$m * 60 + 10#$s ))
+    tgt=$(( 10#$2 * 3600 + 10#$3 * 60 ))
+    [ "$cur" -ge "$tgt" ] && return 0
+    return 1
+}
+
+_stamp_file() {  # $1=kind → 状态戳路径 (logs/.daily_daemon.<kind>.day)
+    printf '%s/.daily_daemon.%s.day' "$STATE_DIR" "$1"
+}
+
+due_kinds() {  # $1=now_epoch → stdout: 今日已到点且未消费的 kind (时刻序)
+    local now="$1" today out=""
+    today=$(date -r "$now" '+%Y%m%d')
+    if [ "$(cat "$(_stamp_file pipe)" 2>/dev/null)" != "$today" ]; then
+        trigger_passed_today "$now" "$TRIGGER_HH" "$TRIGGER_MM" && out="pipe"
+    fi
+    if [ "$(cat "$(_stamp_file research)" 2>/dev/null)" != "$today" ]; then
+        trigger_passed_today "$now" "$RESEARCH_HH" "$RESEARCH_MM" && out="$out research"
+    fi
+    if [ "$(cat "$(_stamp_file nightly)" 2>/dev/null)" != "$today" ]; then
+        trigger_passed_today "$now" "$NIGHT_HH" "$NIGHT_MM" && out="$out nightly"
+    fi
+    echo "$out"
+}
+
+consume_slot() {  # $1=kind — 到点槽消费: 先落戳再分发 (at-most-once/日;
+    #              crash 不重复; 管道 TCC gave_up 后 v2 面由 20:30 哨兵
+    #              G1 补救分支兜底, 夜链面次夜幂等 advance 自愈)
+    mkdir -p "$STATE_DIR" 2>/dev/null || true
+    printf '%s\n' "$(date +%Y%m%d)" > "$(_stamp_file "$1")"
+    echo "[$(date '+%F %T')] === 触发槽消费: $1 ==="
+    case "$1" in
+        pipe) run_once ;;
+        research) run_research_refresh ;;
+        nightly) run_nightly ;;
+    esac
+    return $?
 }
 
 # ---- 解释器探活与失败记录 (R54) ----
@@ -92,13 +146,18 @@ record_failure() {  # <attempt> <rc> <daemon_error_code>
     fi
 }
 
-sleep_chunked() {  # 60s 粒度分片, 保证 kill 及时到达 (发现1)
-    local remain="$1"
-    while [ "$remain" -gt 0 ]; do
-        local chunk=60
+sleep_chunked() {  # $1=秒数; R304: 改按目标时刻墙钟判定 — 旧计数式在系统
+    #               休眠下计时冻结, 唤醒后仍按剩余秒继续睡 (10-05 第三夜吞没
+    #               机制); 墙钟式唤醒后立即到点返回, 且保留 60s 粒度可 kill。
+    local target=$(( $(date +%s) + $1 ))
+    while :; do
+        local now remain chunk
+        now=$(date +%s)
+        [ "$now" -ge "$target" ] && return 0
+        remain=$(( target - now ))
+        chunk=60
         [ "$remain" -lt 60 ] && chunk=$remain
         sleep "$chunk"
-        remain=$(( remain - chunk ))
     done
 }
 
@@ -128,7 +187,7 @@ run_once() {
 
 run_nightly() {
     echo "[$(date '+%F %T')] === v3 夜间链开始 ==="
-    bash scripts/v3_trial_nightly.sh
+    bash "$NIGHTLY_SCRIPT"
     local rc=$?
     echo "[$(date '+%F %T')] === v3 夜间链结束 rc=$rc ==="
     return $rc
@@ -136,7 +195,7 @@ run_nightly() {
 
 run_research_refresh() {
     echo "[$(date '+%F %T')] === 研究数据刷新开始 ==="
-    bash scripts/research_data_refresh.sh
+    bash "$RESEARCH_SCRIPT"
     local rc=$?
     echo "[$(date '+%F %T')] === 研究数据刷新结束 rc=$rc ==="
     return $rc
@@ -158,6 +217,9 @@ if [ "$SELFTEST" -eq 1 ]; then
             echo "NIGHT_MM=$NIGHT_MM"
             echo "RESEARCH_HH=$RESEARCH_HH"
             echo "RESEARCH_MM=$RESEARCH_MM"
+            echo "NIGHTLY_SCRIPT=$NIGHTLY_SCRIPT"
+            echo "RESEARCH_SCRIPT=$RESEARCH_SCRIPT"
+            echo "STATE_DIR=$STATE_DIR"
             exit 0 ;;
         --selftest-next-trigger)
             # $2=hh $3=mm $4=now_epoch (缺省 = 真实 now)
@@ -180,6 +242,14 @@ if [ "$SELFTEST" -eq 1 ]; then
         --selftest-once)
             run_once
             exit $? ;;
+        --selftest-due)  # $2=now_epoch → 纯函数: 打印今日已到点未消费 kind
+            due_kinds "${2:?need now_epoch}"
+            exit 0 ;;
+        --selftest-catchup)  # 单轮循环顶: 消费今日全部 due 槽后退出 (hermetic)
+            for _k in $(due_kinds "$(date +%s)"); do
+                consume_slot "$_k"
+            done
+            exit 0 ;;
     esac
 fi
 
@@ -210,17 +280,29 @@ fi
 find logs/cron -name 'pipeline_*.log' -mtime +90 -delete 2>/dev/null
 
 while true; do
-    # 三触发取最早 (18:01 v2 管道 / 18:30 研究数据刷新 / 22:00 v3 夜间链)
+    # R304: 醒来第一件事 = 消费今日已到点但未消费的全部触发槽 — run_once
+    # 阻塞重试 (TCC 族) 或休眠冻结计时越过的触发点在此补跑, 夜链不再被吞。
+    _DUE=$(due_kinds "$(date +%s)")
+    for _k in $_DUE; do
+        consume_slot "$_k"
+    done
+    if [ -n "$_DUE" ]; then
+        # 分发可能长阻塞 (重试循环), 补跑后重查今日 due 而非直接睡长觉
+        find logs/cron -name 'pipeline_*.log' -mtime +90 -delete 2>/dev/null
+        continue
+    fi
+    # 今日无 due → 睡到下一个最早触发 (18:01 v2 管道 / 18:30 研究刷新 /
+    # 22:00 v3 夜间链); 睡醒回循环顶由 due_kinds 统一消费 (不再睡后直分发)。
     now=$(date +%s)
     S_PIPE=$(next_trigger_seconds "$now" "$TRIGGER_HH" "$TRIGGER_MM")
     S_RESEARCH=$(next_trigger_seconds "$now" "$RESEARCH_HH" "$RESEARCH_MM")
     S_NIGHT=$(next_trigger_seconds "$now" "$NIGHT_HH" "$NIGHT_MM")
-    S_MIN="$S_PIPE"; WHAT=每日管道; KIND=pipe
+    S_MIN="$S_PIPE"; WHAT=每日管道
     if [ "$S_RESEARCH" -lt "$S_MIN" ]; then
-        S_MIN="$S_RESEARCH"; WHAT=研究数据刷新; KIND=research
+        S_MIN="$S_RESEARCH"; WHAT=研究数据刷新
     fi
     if [ "$S_NIGHT" -lt "$S_MIN" ]; then
-        S_MIN="$S_NIGHT"; WHAT=v3夜间链; KIND=night
+        S_MIN="$S_NIGHT"; WHAT=v3夜间链
     fi
     SLEEP="$S_MIN"
     # 合法性防御 (发现 B): 保留为纵深 — 非法值时空转风暴
@@ -231,12 +313,5 @@ while true; do
     fi
     echo "[$(date '+%F %T')] 下次触发 ($WHAT): $(date -v+${SLEEP}S '+%F %T') (sleep ${SLEEP}s)"
     sleep_chunked "$SLEEP"
-    if [ "$KIND" = pipe ]; then
-        run_once
-    elif [ "$KIND" = research ]; then
-        run_research_refresh
-    else
-        run_nightly
-    fi
     find logs/cron -name 'pipeline_*.log' -mtime +90 -delete 2>/dev/null
 done
