@@ -713,7 +713,11 @@ else
     ADVANCE_ROWS="$(printf '%s\n' "$PAIR_ROWS" | sed -n 's/^ADVANCE //p')"
     ADVANCE_ROW_COUNT="$(printf '%s\n' "$ADVANCE_ROWS" | grep -c '.')"
     BREACH_ROW="$(printf '%s\n' "$PAIR_ROWS" | sed -n 's/^BREACH //p' | head -1)"
-    if [ -z "$ADVANCE_ROWS" ] || [ "$ADVANCE_ROW_COUNT" -ne 1 ] || printf '%s' "$PAIR_ROWS" | grep -qv '^ADVANCE \|^BREACH '; then
+    # R310: BRE 交替 '\|' 是 GNU 扩展 — BSD grep 计数正确, 而 toybox
+    # (brokered 宿主) 按字面量解析 → 同一输出被判形态漂移, advance 每夜
+    # rc=3 选择性假红 (R309 定谳: 同输入 10-19..22 绿 / 10-24..25 红)。
+    # 与同脚本其余判定谓词一致改用 ERE。
+    if [ -z "$ADVANCE_ROWS" ] || [ "$ADVANCE_ROW_COUNT" -ne 1 ] || printf '%s' "$PAIR_ROWS" | grep -qvE '^ADVANCE |^BREACH '; then
         echo "[$(date '+%F %T')] [v3-nightly] advance 枚举输出形态漂移 (非恰一行 ADVANCE/BREACH 行, fail-closed)"
         record "advance" 3 "pair_enumeration_failed"
         FAILS=$((FAILS + 1))

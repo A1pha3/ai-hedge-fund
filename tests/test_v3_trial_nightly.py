@@ -1777,5 +1777,73 @@ def test_selftest_touches_no_lock_or_pid(fake_repo: Path) -> None:
     assert not (fake_repo / "logs" / ".daily_daemon.lock.d").exists()
 
 
+def _install_bre_literal_grep_shim(fake_repo: Path) -> Path:
+    r"""模拟 toybox 0.8.13 (brokered 宿主): BRE 交替 ``\|`` 不是操作符。
+
+    BSD/GNU grep 把 ``'^ADVANCE \|^BREACH '`` 当交替; toybox 把 ``\|`` 解析成
+    字面量, 同一物理输出被判"无一行匹配"。shim 只把带 ``\|`` 的模式参数改写成
+    等价的 BRE 字面量表达 (``[|]``), 其余参数逐字透传给系统 grep。
+    """
+    shim_dir = fake_repo / "shim"
+    shim_dir.mkdir(exist_ok=True)
+    shim = shim_dir / "grep"
+    shim.write_text(
+        r"""#!/bin/bash
+out=()
+for arg in "$@"; do
+  case "$arg" in
+    *'\|'*) arg="$(printf '%s' "$arg" | sed 's/\\|/[|]/g')" ;;
+  esac
+  out+=("$arg")
+done
+exec /usr/bin/grep "${out[@]}"
+""",
+        encoding="utf-8",
+    )
+    shim.chmod(0o755)
+    return shim_dir
+
+
+def test_advance_shape_predicate_is_portable_under_bre_literal_grep(
+    fake_repo: Path,
+) -> None:
+    # R310: 同一枚举器输出在 BRE 字面量方言 (toybox) 下曾被判形态漂移 —
+    # 修复后 advance 形态判定必须与 BSD/GNU 方言给出同一结论。
+    _seed_pair_stores(
+        fake_repo,
+        pairs=["2026-01-01"],
+        spine_rows=[("research.btst.regime", "2026-01-01", "2026-01-15")],
+    )
+    bar_source = _write_bars(fake_repo, ["20260101", "20260102"])
+    shim_dir = _install_bre_literal_grep_shim(fake_repo)
+    proc = _run_nightly(
+        fake_repo,
+        "--selftest-once",
+        extra_env={
+            "V3N_BAR_SOURCE": bar_source,
+            "PATH": f"{shim_dir}:{os.environ.get('PATH', '')}",
+        },
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    records = _history(fake_repo)
+    advance = next(r for r in records if r["stage"] == "advance")
+    assert advance["rc"] == 0, advance
+    assert advance["detail"] == "ok:2026-01-01->2026-01-02"
+    assert [line for line in _invocations(fake_repo)
+            if " advance " in f" {line} "]
+
+
+def test_nightly_script_has_no_bre_alternation_grep_predicates() -> None:
+    # 家族闭合: BRE 交替在本脚本里没有第二处 (R309 混用面) — 新增谓词一律 ERE。
+    offenders = [
+        line.strip()
+        for line in NIGHTLY.read_text(encoding="utf-8").splitlines()
+        if "grep" in line
+        and not line.lstrip().startswith("#")
+        and "\\|" in line
+    ]
+    assert offenders == []
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
