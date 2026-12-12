@@ -895,3 +895,13 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 **R314 P-SAP-GUARD 落地（2026-12-12，owner「继续」；campaign-r314 1/1 completed；commit `6a5e15dd` 系）**：R313 D4 裁定的「封存 r2 之前必须落地」条件现已满足。`scripts/sap_seal_preflight.py` 把 r1 的墓碑变成一道门——**封存前**用冻结评估器自己的判据校验候选 SAP：`bootstrap_method ∈ BOOTSTRAP_METHODS` 与 `_sap_block_length(block_rule)` 两处**都 import 评估器单一实现**（复制会漂移，而漂移的正是证明 trial 成功的量具）；`_cmd_seal_trial` 在读取 params 之后、dry-run 返回之前调用它，**dry-run 与 execute 同拒且在零写入之前**（typed `sap_not_evaluable`，problems 携带评估器同源代码）。实跑对照：r1 真实 params → rc=2 且同时点名 `unregistered_method`（'wild'）与 `invalid_block_rule`（'monthly' 无数字）；合法形态（moving + '10 sessions'）→ rc=0 且 block_length=10。12 测 + 3/3 变异击杀（M3「摘除封存门」在源级断言收紧为「调用点→守卫→拒绝→dry-run 返回」四段顺序后才变 TEETH —— 只钉错误码字符串会被等价放行）。零 src 改动、零已有封存产物改动；零策略语义变更（宪法 #2）。
 
 **当前唯一在跑的事**：daemon pid 53342 存活，周一 2026-12-14 18:01 恢复真实产出；验收 = `uv run python scripts/ops_loop_health.py`（期望 rc 6→0）与 `uv run python scripts/ops_bootstrap.py --check`（rc=0 即调度器存活）。若 V1–V6 任一项红，按 `docs/runbooks/daily-action-ops.md` §生产循环活性哨兵 逐项归因。
+
+**R315 发散机会估算器 + 对我自己 D3 结论的更正（2026-12-12，owner「按最优选」；campaign-r315 2/2 completed）**：`scripts/trial_adequacy_estimate.py` —— r1 死于零对比，而当时的决策链里**没有任何一步**问过「这个 (策略对, genesis, 窗口) 组合预期会产生几次发散」。本工具用 court 全候选事件表 + 与生产同形的容量模型回答它：发散机会 = **阻断 regime 日 × 该日最高强度候选在该 genesis 下可成手**（rank-1，100 股整手），输出 genesis ×1/2/5/10 × 窗口 20/60/120 的期望次数与三态探索判读（0=结构性退化 / 1-4=弱 / ≥5=有对比可能；阈值标注为探索性，非治理参数）。6 测 + 3/3 变异。
+
+**C2 自审修正（交付后立即发现的真实口径缺陷）**：① 首版**没有施加生产准入强度门**（`trigger_strength ≥ 0.50`）——把永远不会被选中的弱候选算成机会；② 分母用「候选日」而非「交易日」，而 court 表只含有信号的日（188 候选日 vs 318 交易日）→ 概率被高估约 70%。修正后 9 测 + 2/2 变异。
+
+**修正后的真实读数（`--calendar data/reports/trade_calendar.json`）**：×1 genesis：27 次机会 / 318 交易日 → **20 会话窗口 1.70 次、60 会话 5.09 次、120 会话 10.19 次**；×10 genesis：37 次 → 2.33 / 6.98 / 13.96。
+
+⇒ **这推翻了 R313 D3 的结论**（「额度才是绑定约束」）。按本读数：**窗口长度才是主杠杆**——把 genesis 从 ×1 抬到 ×10 只把 20 会话期望从 1.70 抬到 2.33（+37%），而把窗口从 20 拉到 60 会话直接 ×3。R313 D3 当时引用的是 R213 的「候选可成交率」（成交笔数口径），与「发散机会」（窗口 × 阻断日信号口径）不是同一件事，此处更正。**r2 的最优设计：窗口 ≥60 会话（约 3 个月）、genesis ×2–×5、封存前用本工具要求期望 ≥5。**
+
+**新发现的走查项（未解，登记）**：court 在 r1 的窗口内报 **20260909 有一个 0.67 强度的阻断日候选**，而 v3 decisions 该日双臂均 `NO_SIGNAL` —— producer 与 court 重放不一致（数据快照差异 / 额外过滤 / 公式代际，三选一未定）。该日若能成交，正是 r1 缺的第 3 个发散机会。登记为下一轮 observe 候选（需 v3 producer 当日的输入快照）。
