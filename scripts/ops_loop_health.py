@@ -309,6 +309,56 @@ def check_ledger(ledger: Path, sessions: list[str], expected: str) -> dict:
     }
 
 
+def check_overdue_exits(ledger: Path, expected: str) -> dict:
+    """未平仓但 T+10 强制退出目标日已过 = 该退未退 (经济风险, 非普通陈旧)。
+
+    只读台账持久化的 ``forced_exit_target_date``, 不复推策略 (退出合同由
+    台账记录, 推导属 lifecycle 职责)。目标日 <= 期望会话 且仍 open/
+    exit_pending → 违约已发生。
+    """
+    base = {"name": "v2_exits", "artifact": str(ledger)}
+    empty = {
+        "last_session": None,
+        "missing_sessions": None,
+        "missing_first": None,
+        "missing_last": None,
+    }
+    if not ledger.is_file():
+        return {**base, **empty, "status": STATUS_MISSING, "detail": "v2 台账不存在"}
+    try:
+        conn = sqlite3.connect(f"file:{ledger}?mode=ro&immutable=1", uri=True)
+        try:
+            rows = conn.execute(
+                "SELECT ticker, state, forced_exit_target_date FROM trades"
+                " WHERE state IN ('open', 'exit_pending')"
+            ).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error as exc:
+        return {**base, **empty, "status": STATUS_CORRUPT, "detail": f"v2 台账不可读 ({exc})"}
+    overdue = []
+    for ticker, _state, target in rows:
+        target_day = normalize_day(target)
+        if target_day is None or target_day > expected:
+            continue
+        overdue.append(f"{ticker}@{target_day}")
+    overdue.sort()
+    if overdue:
+        return {
+            **base,
+            **empty,
+            "status": STATUS_STALE,
+            "last_session": None,
+            "detail": f"{len(overdue)} 笔该退未退 (目标日已过): {', '.join(overdue[:6])}",
+        }
+    return {
+        **base,
+        **empty,
+        "status": STATUS_OK,
+        "detail": f"无逾期未平仓 (在持 {len(rows)} 笔)",
+    }
+
+
 def _process_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -360,6 +410,7 @@ def collect(paths: HealthPaths, as_of: str) -> dict:
         check_ledger(paths.ledger, sessions, expected),
         check_history(paths.nightly_history, sessions, expected, "v3_nightly"),
         check_history(paths.research_history, sessions, expected, "research_refresh"),
+        check_overdue_exits(paths.ledger, expected),
     ]
     unhealthy = [c for c in checks if c["status"] != STATUS_OK]
     return {

@@ -48,7 +48,9 @@ def _write_history(path: Path, days: list[str], stage: str = "ok") -> None:
     )
 
 
-def _write_ledger(path: Path, trade_dates: list[str]) -> None:
+def _write_ledger(
+    path: Path, trade_dates: list[str], open_trades: list[tuple[str, str, str]] | None = None
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     try:
@@ -56,6 +58,11 @@ def _write_ledger(path: Path, trade_dates: list[str]) -> None:
             "CREATE TABLE daily_valuations ("
             "ledger_id TEXT, trade_date TEXT, cash REAL, market_value REAL, nav REAL)"
         )
+        conn.execute(
+            "CREATE TABLE trades (ticker TEXT, state TEXT, forced_exit_target_date TEXT)"
+        )
+        for ticker, state, target in open_trades or []:
+            conn.execute("INSERT INTO trades VALUES (?, ?, ?)", (ticker, state, target))
         for day in trade_dates:
             iso = f"{day[:4]}-{day[4:6]}-{day[6:]}"
             conn.execute(
@@ -75,6 +82,7 @@ def _world(
     research_days: list[str] | None = None,
     signal_days: list[str] | None = None,
     valuation_days: list[str] | None = None,
+    open_trades: list[tuple[str, str, str]] | None = None,
     pid: int | None = None,
     calendar: list[str] | None = None,
 ) -> health.HealthPaths:
@@ -97,7 +105,11 @@ def _world(
     _write_history(paths.pipeline_history, healthy if pipeline_days is None else pipeline_days)
     _write_history(paths.nightly_history, healthy if nightly_days is None else nightly_days)
     _write_history(paths.research_history, healthy if research_days is None else research_days)
-    _write_ledger(paths.ledger, healthy if valuation_days is None else valuation_days)
+    _write_ledger(
+        paths.ledger,
+        healthy if valuation_days is None else valuation_days,
+        open_trades,
+    )
     paths.signal_log_dir.mkdir(parents=True, exist_ok=True)
     for day in healthy if signal_days is None else signal_days:
         (paths.signal_log_dir / f"{day}.jsonl").write_text("", encoding="utf-8")
@@ -119,7 +131,7 @@ def test_all_producers_current_is_ok(tmp_path: Path) -> None:
     assert payload["unhealthy"] == 0
     assert payload["ok"] is True
     assert payload["recovery"] == []
-    assert [c["status"] for c in payload["checks"]] == ["ok"] * 6
+    assert [c["status"] for c in payload["checks"]] == ["ok"] * 7
 
 
 def test_render_lists_every_check(tmp_path: Path) -> None:
@@ -131,6 +143,7 @@ def test_render_lists_every_check(tmp_path: Path) -> None:
         "v2_ledger",
         "v3_nightly",
         "research_refresh",
+        "v2_exits",
     ):
         assert name in text
 
@@ -328,6 +341,58 @@ def test_recovery_present_when_scheduler_dead(tmp_path: Path) -> None:
     assert payload["recovery"] == [
         "nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &"
     ]
+
+
+def test_overdue_exit_position_is_flagged(tmp_path: Path) -> None:
+    """未平仓且 T+10 目标日已过 = 该退未退 (经济风险面, R312 C3)。"""
+    paths = _world(
+        tmp_path,
+        open_trades=[("600162", "open", "2026-12-09"), ("000566", "exit_pending", "2026-12-08")],
+    )
+    payload = health.collect(paths, "20261212")
+    check = _by_name(payload)["v2_exits"]
+    assert check["status"] == "stale"
+    assert "2 笔该退未退" in check["detail"]
+    assert "000566@20261208" in check["detail"] and "600162@20261209" in check["detail"]
+
+
+def test_target_equal_to_expected_session_is_overdue(tmp_path: Path) -> None:
+    """目标日 == 期望会话 (已收盘的最后一个交易日) 仍 open = 当日开盘该退未退。"""
+    paths = _world(tmp_path, open_trades=[("600162", "open", "2026-12-11")])
+    check = _by_name(health.collect(paths, "20261212"))["v2_exits"]
+    assert check["status"] == "stale"
+    assert "600162@20261211" in check["detail"]
+
+
+def test_future_target_or_closed_position_is_ok(tmp_path: Path) -> None:
+    paths = _world(
+        tmp_path,
+        open_trades=[
+            ("600162", "open", "2026-12-14"),   # 目标日仍在未来
+            ("000566", "closed", "2026-12-01"),  # 已平仓, 目标日过去无妨
+            ("301234", "skipped", "2026-12-01"),
+        ],
+    )
+    check = _by_name(health.collect(paths, "20261212"))["v2_exits"]
+    assert check["status"] == "ok"
+    assert "无逾期未平仓" in check["detail"]
+
+
+def test_exit_check_on_missing_ledger_is_missing(tmp_path: Path) -> None:
+    paths = _world(tmp_path)
+    paths.ledger.unlink()
+    payload = health.collect(paths, "20261212")
+    assert _by_name(payload)["v2_exits"]["status"] == "missing"
+    assert payload["unhealthy"] == 2  # ledger + exits
+
+
+def test_exit_check_without_trades_table_is_corrupt(tmp_path: Path) -> None:
+    paths = _world(tmp_path)
+    conn = sqlite3.connect(paths.ledger)
+    conn.execute("DROP TABLE trades")
+    conn.commit()
+    conn.close()
+    assert _by_name(health.collect(paths, "20261212"))["v2_exits"]["status"] == "corrupt"
 
 
 def test_cli_output_is_deterministic(
