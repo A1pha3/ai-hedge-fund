@@ -69,6 +69,7 @@ from fetch_lhb_daily import (  # noqa: E402
     expected_session,
     load_calendar_sessions,
 )
+from research_freshness import check_freshness  # noqa: E402
 
 REPO_ROOT = _SCRIPTS.parent
 
@@ -359,6 +360,47 @@ def check_overdue_exits(ledger: Path, expected: str) -> dict:
     }
 
 
+def check_research_data(repo_root: Path, calendar: Path, as_of: str) -> dict:
+    """研究数据新鲜度 (R312 C9): 组合 ``research_freshness.check_freshness``。
+
+    单一实现: 数据集清单/会话语义/court 容差全部由该模块持有, 本函数只把
+    「N 类陈旧」折成一条检查并逐类点名 — 复制清单会立刻漂移。
+    """
+    base = {"name": "research_data", "artifact": str(repo_root)}
+    empty = {
+        "last_session": None,
+        "missing_sessions": None,
+        "missing_first": None,
+        "missing_last": None,
+    }
+    try:
+        report = check_freshness(repo_root=repo_root, calendar_path=calendar, today=as_of)
+    except LhbFetchError as exc:
+        return {
+            **base,
+            **empty,
+            "status": STATUS_CORRUPT,
+            "detail": f"研究数据新鲜度不可判定 ({exc.code})",
+        }
+    datasets = report.get("datasets") or []
+    stale = [str(row.get("dataset")) for row in datasets if row.get("stale")]
+    if not datasets:
+        return {**base, **empty, "status": STATUS_NEVER, "detail": "研究数据新鲜度无数据集"}
+    if stale:
+        return {
+            **base,
+            **empty,
+            "status": STATUS_STALE,
+            "detail": f"研究数据陈旧 {len(stale)}/{len(datasets)} 类: {', '.join(stale)}",
+        }
+    return {
+        **base,
+        **empty,
+        "status": STATUS_OK,
+        "detail": f"研究数据 {len(datasets)} 类全鲜",
+    }
+
+
 def _process_alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
@@ -411,6 +453,7 @@ def collect(paths: HealthPaths, as_of: str) -> dict:
         check_history(paths.nightly_history, sessions, expected, "v3_nightly"),
         check_history(paths.research_history, sessions, expected, "research_refresh"),
         check_overdue_exits(paths.ledger, expected),
+        check_research_data(paths.calendar.parent.parent.parent, paths.calendar, as_of),
     ]
     unhealthy = [c for c in checks if c["status"] != STATUS_OK]
     return {

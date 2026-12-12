@@ -122,6 +122,25 @@ def _by_name(payload: dict) -> dict[str, dict]:
     return {check["name"]: check for check in payload["checks"]}
 
 
+@pytest.fixture(autouse=True)
+def _fresh_research_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    """默认研究数据全鲜 (隔离真实数据集; 单测按需覆盖 check_freshness)。"""
+
+    def _fake(*, repo_root, calendar_path, today):
+        return {
+            "today": today,
+            "expected_session": None,
+            "datasets": [
+                {"dataset": name, "stale": False, "latest": today, "expected": today}
+                for name in (
+                    "bars", "lhb", "court", "price_cache", "fund_flow_cache", "industry_index"
+                )
+            ],
+        }
+
+    monkeypatch.setattr(health, "check_freshness", _fake)
+
+
 # ---------------------------------------------------------------- 健康基线
 
 
@@ -131,7 +150,7 @@ def test_all_producers_current_is_ok(tmp_path: Path) -> None:
     assert payload["unhealthy"] == 0
     assert payload["ok"] is True
     assert payload["recovery"] == []
-    assert [c["status"] for c in payload["checks"]] == ["ok"] * 7
+    assert [c["status"] for c in payload["checks"]] == ["ok"] * 8
 
 
 def test_render_lists_every_check(tmp_path: Path) -> None:
@@ -144,6 +163,7 @@ def test_render_lists_every_check(tmp_path: Path) -> None:
         "v3_nightly",
         "research_refresh",
         "v2_exits",
+        "research_data",
     ):
         assert name in text
 
@@ -393,6 +413,33 @@ def test_exit_check_without_trades_table_is_corrupt(tmp_path: Path) -> None:
     conn.commit()
     conn.close()
     assert _by_name(health.collect(paths, "20261212"))["v2_exits"]["status"] == "corrupt"
+
+
+def test_research_data_stale_names_datasets(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """研究数据陈旧 → 非 ok 且逐类点名 (复用 check_freshness 单一实现)。"""
+
+    def _fake(*, repo_root, calendar_path, today):
+        return {
+            "datasets": [
+                {"dataset": "bars", "stale": True},
+                {"dataset": "lhb", "stale": False},
+                {"dataset": "court", "stale": True},
+            ]
+        }
+
+    monkeypatch.setattr(health, "check_freshness", _fake)
+    check = _by_name(health.collect(_world(tmp_path), "20261212"))["research_data"]
+    assert check["status"] == "stale"
+    assert "2/3" in check["detail"]
+    assert "bars" in check["detail"] and "court" in check["detail"]
+
+
+def test_research_data_all_fresh_is_ok(tmp_path: Path) -> None:
+    check = _by_name(health.collect(_world(tmp_path), "20261212"))["research_data"]
+    assert check["status"] == "ok"
+    assert "6 类全鲜" in check["detail"]
 
 
 def test_cli_output_is_deterministic(
