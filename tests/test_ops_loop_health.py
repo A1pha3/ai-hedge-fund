@@ -306,10 +306,28 @@ def test_cli_recovery_commands_only_when_unhealthy(
     assert health.main(["--as-of", "20261212"]) == 0
     assert "daily_daemon.sh" not in capsys.readouterr().out
 
-    broken = _world(tmp_path / "broken", pipeline_days=["20261207"])
+    # R312: 恢复命令按检查项归属 —— daemon 重启建议只在 scheduler 非 ok 时出现
+    broken = _world(tmp_path / "broken", pid=999_999_999)
     monkeypatch.setattr(health, "DEFAULT_PATHS", broken)
     assert health.main(["--as-of", "20261212"]) == 1
     assert "daily_daemon.sh" in capsys.readouterr().out
+
+
+def test_recovery_absent_when_only_producers_stale(tmp_path: Path) -> None:
+    """R312: scheduler 已 OK 时不建议重启 daemon (误导性指令收口)。"""
+    paths = _world(tmp_path, pipeline_days=["20261207"], signal_days=["20261209"])
+    payload = health.collect(paths, "20261212")
+    assert _by_name(payload)["scheduler"]["status"] == "ok"
+    assert payload["unhealthy"] == 2  # pipeline + signals (ledger/nightly/research 夹具健康)
+    assert payload["recovery"] == []
+
+
+def test_recovery_present_when_scheduler_dead(tmp_path: Path) -> None:
+    paths = _world(tmp_path, pid=999_999_999)
+    payload = health.collect(paths, "20261212")
+    assert payload["recovery"] == [
+        "nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &"
+    ]
 
 
 def test_cli_output_is_deterministic(

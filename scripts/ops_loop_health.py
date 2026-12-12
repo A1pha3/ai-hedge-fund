@@ -78,8 +78,10 @@ STATUS_MISSING = "missing"
 STATUS_CORRUPT = "corrupt"
 STATUS_NEVER = "never"
 
+# (所属检查项, 命令) —— 恢复命令只在**该检查项**非 ok 时披露:
+# scheduler 已 OK 却建议重启 daemon 是误导性指令 (R312 收口)。
 RECOVERY_COMMANDS = (
-    "nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &",
+    ("scheduler", "nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &"),
 )
 
 
@@ -368,7 +370,11 @@ def collect(paths: HealthPaths, as_of: str) -> dict:
         "checks": checks,
         "unhealthy": len(unhealthy),
         "ok": not unhealthy,
-        "recovery": list(RECOVERY_COMMANDS) if unhealthy else [],
+        "recovery": [
+            command
+            for owner, command in RECOVERY_COMMANDS
+            if any(c["name"] == owner and c["status"] != STATUS_OK for c in checks)
+        ],
     }
 
 
