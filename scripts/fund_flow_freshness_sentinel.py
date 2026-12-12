@@ -41,19 +41,41 @@ def _trading_days() -> set[str]:
     return {str(d) for d in cal}
 
 
+def _date_column_index(header: str) -> int:
+    """表头里 ``date`` 列的序号; 无该列 → 0 (legacy 列序回退)。
+
+    R317: 缓存列序不统一 —— 多数 flow 文件是 ``date,close,...,ticker``，但
+    **7 个文件是 ``ticker,date,close,...``**（001232/301677/301707/301717/
+    603468/688825/688828）。旧的按位置取第 0 列会把票代码当成日期, 使
+    ``scan_stale`` 的 lag 失真、并让 ``flow_backfill_remediate`` 以
+    ``gap_record_invalid`` 拒绝**全部票**的回填 (2026-12-12 夜链实锤)。
+    按表头名定位对两种列序都正确。
+    """
+    columns = [name.strip().lower() for name in header.strip().split(",")]
+    return columns.index("date") if "date" in columns else 0
+
+
 def _latest_date(csv_path: Path) -> str | None:
-    """该票缓存最后一行的日期 (YYYYMMDD). 文件不存在/空 → None."""
+    """该票缓存最后一行的日期 (YYYYMMDD). 文件不存在/空 → None.
+
+    日期列按表头名定位 (列序不统一, 见 ``_date_column_index``)。
+    """
     try:
         last = ""
+        index = 0
         with open(csv_path, encoding="utf-8") as fh:
-            for i, line in enumerate(fh):
-                if i == 0:  # header
-                    continue
+            header = fh.readline()
+            if not header:
+                return None
+            index = _date_column_index(header)
+            for line in fh:
                 if line.strip():
                     last = line
         if not last:
             return None
-        return last.split(",")[0][:10].replace("-", "")
+        fields = last.split(",")
+        raw = fields[index] if index < len(fields) else fields[0]
+        return raw.strip()[:10].replace("-", "")
     except OSError:
         return None
 
