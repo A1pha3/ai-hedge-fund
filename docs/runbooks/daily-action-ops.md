@@ -46,6 +46,71 @@ launchd 工作日 21:30 (com.a1pha3.ai-hedge-fund.daily-auto)
 原样透出，`launchctl` 首列可见；`14` = 策略性停手（`入场窗口已过` / `regime_gate_halt` 全闸
 / `组合回撤熔断`）——日志标 `HALT-POLICY`，launcher 退出 `0`；强度不足等日常拦截退出码 `0`。
 
+## 生产循环活性哨兵 (R312)
+
+停机 2026-10-26..12-11（23 个交易会话零产出）期间，系统里没有任何一条命令回答
+「生产者跑过没有」：`research_freshness` 只答数据集内容新鲜度，覆盖哨点只在管道
+**内部**触发（管道不跑即静默），`logs/.daily_run_status.json` 停在旧日期却无
+「多久没更新」判定。R311/R312 起用一条只读命令补上这个面。
+
+### 一条命令
+
+```bash
+uv run python scripts/ops_loop_health.py                 # 今日
+uv run python scripts/ops_loop_health.py --as-of 20261212 --json
+```
+
+八项判定，逐项给 `last_session` / `missing_sessions` / `status`：
+
+| 项 | 含义 |
+|---|---|
+| `scheduler` | `logs/.daily_daemon.pid` 的进程是否仍存活（根因面） |
+| `v2_pipeline` | `logs/cron/status_history.jsonl` 最后执行会话 |
+| `v2_signals` | `data/reports/setup_output_log/<期望会话>.jsonl` 是否落盘 |
+| `v2_ledger` | v2 台账 `daily_valuations` 最后交易日 |
+| `v3_nightly` | `logs/cron/v3_nightly_history.jsonl` 最后执行会话 |
+| `research_refresh` | `logs/cron/research_refresh_history.jsonl` 最后执行会话 |
+| `v2_exits` | 未平仓且 T+10 目标日已过仍未平仓（该退未退 = 经济风险） |
+| `research_data` | 研究数据新鲜度（复用 `research_freshness.check_freshness`） |
+
+**期望会话 = 权威日历中严格早于 as_of 的最近会话**（T-1 语义）：as_of 当日会话
+不判定（盘中不假响），周末/假日与交易日同判。
+
+**rc = 非 ok 项数**（0..8，供任意外部调度器直接消费）；日历缺失/过期 = 类型化
+rc=3（分类不可信即运维缺口）。输出含恢复命令，但**哨兵只列不执行** —— 启动
+调度是外部职责：
+
+```bash
+nohup bash scripts/daily_daemon.sh >> logs/cron/daemon.log 2>&1 &   # 系统 PATH 下执行
+```
+
+哨兵纯只读（不写任何文件、不跑管道）；判定只看「执行痕迹是否存在」，不判定执行
+质量（后者由各链自己的历史与 `research_freshness` / `v3_trial_status` 承担）。
+
+### daemon 启动自检 (R312)
+
+`scripts/daily_daemon.sh` 在启动横幅后自动跑一次哨兵：PASS 打一行，异常则把逐项
+判定缩进打印 —— **重启是唯一必然发生的醒来点**，因此缺口在重启时自报。自检恒不
+阻断 daemon（哨兵缺席只打跳过行）。手工验形：
+
+```bash
+bash scripts/daily_daemon.sh --selftest-startup
+```
+
+### trial 退化读数 (R312)
+
+官方 paired trial 的判定性事实是「两臂到底有没有差异」。若两臂逐点 NAV 阶梯全等
+且每个 RUN 会话 `counterfactual_lines` 逐字段相同，则 **官方 Δ 结构性为 0** ——
+任何统计都不可能产生功效。两条命令都披露：
+
+```bash
+uv run python scripts/v3_trial_evidence.py --trial-id trial-btst-regime-r1   # contrast 段 (权威: Δ/log growth)
+uv run python scripts/v3_trial_status.py                                     # 对比摘要行 (日令第一眼)
+```
+
+看到 `⚠ 退化` 时，先查 regime 分布（是否所有 RUN 会话都在两臂同判的 regime 内），
+再讨论「换策略/重设 trial」——**那是 owner 决策，不是运维动作**。
+
 ## 手动操作
 
 ```bash
