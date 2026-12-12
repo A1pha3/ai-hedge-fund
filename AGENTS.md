@@ -914,3 +914,15 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 4. **待修（下一 op 登记，未做）**：`trial_adequacy_estimate.py` 应以「绝对 cents 上限」为一等参数（默认 200_000/400_000，与 CLI 同源读取或显式传入），比例模式降级为「政策假设」探针；否则 scale 扫描会继续产出对生产无意义的行。
 
 **判定面现状（本轮复核）**：court 表在 18:30 研究链后已刷新（候选日 189 / 交易日 330，较 R315 的 188/318 前进），说明夜刷自愈链在工作；哨兵 rc 仍 6（v2 五链与 v3 夜链待周一 12-14 18:01 恢复）。零策略语义变更（宪法 #2）。
+
+**R317 今夜生产实锤缺陷：资金流缓存列序不一致，阻断全部回填（2026-12-12 晚，owner「autodev 60」；campaign-r317 1/1 completed，commit `fb0f2c22`）**：daemon 重启后的**第一次真实夜链**（18:30 研究链）立刻暴露了一个此前从未被发现的缺陷：`flow_backfill` rc=2 `gap_record_invalid`。
+
+**根因（数据面 + 读取面）**：`data/fund_flow_cache/` 里 **7 个文件是 `ticker,date,close,...` 列序**（001232 / 301677 / 301707 / 301717 / 603468 / 688825 / 688828），其余是 `date,close,...,ticker`；而 `fund_flow_freshness_sentinel._latest_date` 用**列位置**（`split(",")[0]`）取日期 → 对那 7 个文件返回**票代码当日期**（实跑输出 `stale=[['001232','001232','20261110'],...]`）。`derive_backfill_plan` 的 `gap_record_invalid` 守卫（R232 建的）正确拒收畸形记录 —— 但它是**整批拒绝**：只要有一只票畸形，**所有票的资金流回填全部失效**，且哨兵对这些票的 lag 也失真。
+
+**修复**：`_latest_date` 改为**按表头名定位 date 列**（无该列回退列 0 的 legacy 形态），并抽出 `_date_column_index` 单一实现。这是哨兵与回填编排共用的单一实现 → 一处修复同时救活 lag 计算与回填规划。6 新测（date-first 不变 / ticker-first 回归 / 空文件 / 仅表头 / 无表头回退 / 助手单测）+ 既有 22 测零回归 + 2/2 变异击杀。
+
+**真实世界复跑（同一脚本，修复前后）**：修复前 `{"ok": false, "code": "gap_record_invalid", ...}`；修复后 `{"ok": true, "mode": "dry_run", "plan": {"window_start": "20261028", "window_end": "20261110", "trading_days": 10, "tickers": ["002623"]}}` —— 001232 因实际 flow_latest=20261110（与价格齐平）自然出列，真实缺口 002623 恢复可规划。
+
+**这条的意义**：R232 建的自愈链**从上线起就对这个形态失效**（畸形票不可见 + 整批拒绝），而哨兵只在「有 stale」时告警 —— 今夜是第一份证据。教训入册：**抗畸形守卫若按整批拒绝，必须同时保证畸形源本身可见**；否则守卫会变成一个静默的全链路断路器。
+
+**哨兵读数**：本轮结束时 rc 从 6 降到 **3**（`scheduler` / `v2_pipeline` / `v3_nightly` / `research_refresh` / `v2_exits` 全 OK；仍红的 `v2_signals`+`v2_ledger` 停在 20261110 待周一真实交易日，`research_data` 4/6 陈旧待下一轮 18:30 链把 flow 补齐）。零策略语义变更（宪法 #2）。
