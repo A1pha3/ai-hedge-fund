@@ -139,3 +139,65 @@ def test_scale_sweep_is_monotone_and_deterministic() -> None:
     counts = [entry["opportunity_sessions"] for entry in first["scales"]]
     assert counts == sorted(counts)  # 更大 genesis 不会减少机会
     assert counts[0] < counts[-1]  # 高价那只在更大 genesis 下变得可成手
+
+
+def test_strength_floor_excludes_weak_candidates() -> None:
+    """低于生产准入门的候选永远不会被选中 → 不构成发散机会 (R315 C2)。"""
+    rows = [
+        _row("2026-09-02", "600000.SH", 10.0, 0.40, blocked=True),  # 弱, 默认被排除
+        _row("2026-09-03", "600001.SH", 10.0, 0.60, blocked=True),  # 达标
+    ]
+    base = est.session_opportunities(
+        rows, nav_cents=10_000_000, portfolio_gross_cap=0.02, per_ticker_cap=0.02
+    )
+    days = [item["day"] for item in base["opportunity_sessions"]]
+    assert days == ["2026-09-03"]
+    assert base["min_trigger_strength"] == 0.50
+
+    loosened = est.session_opportunities(
+        rows,
+        nav_cents=10_000_000,
+        portfolio_gross_cap=0.02,
+        per_ticker_cap=0.02,
+        min_trigger_strength=0.0,
+    )
+    assert [item["day"] for item in loosened["opportunity_sessions"]] == [
+        "2026-09-02",
+        "2026-09-03",
+    ]
+
+
+def test_denominator_switches_to_trading_sessions() -> None:
+    """court 表只含有信号的日 → 给日历时分母改用交易日, 概率被正确压低。"""
+    no_calendar = est.session_opportunities(
+        ROWS, nav_cents=10_000_000, portfolio_gross_cap=0.02, per_ticker_cap=0.02
+    )
+    assert no_calendar["denominator"] == "candidate_days"
+    assert no_calendar["sessions"] == no_calendar["candidate_days"] == 5
+
+    universe = ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03",
+                "2026-09-04", "2026-09-05", "2026-09-08", "2026-09-09",
+                "2026-09-10", "2026-09-11"]
+    with_calendar = est.session_opportunities(
+        ROWS,
+        nav_cents=10_000_000,
+        portfolio_gross_cap=0.02,
+        per_ticker_cap=0.02,
+        session_universe=universe,
+    )
+    assert with_calendar["denominator"] == "trading_sessions"
+    assert with_calendar["sessions"] == 10
+    assert with_calendar["candidate_days"] == 5
+
+
+def test_disclosure_keys_present_in_estimate() -> None:
+    payload = est.estimate(
+        ROWS,
+        genesis_units=10000,
+        unit_price_cents=1000,
+        portfolio_gross_cap=0.02,
+        per_ticker_cap=0.02,
+        windows=(20,),
+    )
+    for key in ("denominator", "candidate_days", "min_trigger_strength"):
+        assert key in payload

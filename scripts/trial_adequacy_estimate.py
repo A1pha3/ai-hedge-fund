@@ -60,6 +60,9 @@ EVENT_TABLE = (
 )
 
 LOT_SIZE = 100
+#: 生产准入强度门 (与 dispatcher 的 trigger_strength>=0.50 同值)。低于它的候选
+#: 永远不会被选中, 因此不构成「发散机会」—— 估算口径必须与生产消费面同形。
+MIN_STRENGTH = 0.50
 #: 探索性判读分界（非治理阈值；见模块 docstring「输出的含义」）。
 ADEQUACY_STRONG = 5
 ADEQUACY_NONE = 0
@@ -88,6 +91,9 @@ def session_opportunities(
     nav_cents: int,
     portfolio_gross_cap: float,
     per_ticker_cap: float,
+    min_trigger_strength: float = MIN_STRENGTH,
+    session_universe: Iterable[str] | None = None,
+    table_sessions: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """逐会话判定「最高强度阻断候选在该容量下能否成手」。
 
@@ -120,6 +126,8 @@ def session_opportunities(
                 strength = float(row.get("trigger_strength") or 0.0)
             except (TypeError, ValueError):
                 strength = 0.0
+            if strength < min_trigger_strength:
+                continue
             candidate = {"day": day, "ticker": row.get("ts_code"), "strength": strength}
             if best is None or (strength, str(candidate["ticker"])) > (
                 best["strength"],
@@ -129,11 +137,22 @@ def session_opportunities(
         if best is not None:
             opportunities.append(best)
 
+    # 分母: 优先用交易日全集 (court 表只含有信号的日, 用它做分母会高估概率)
+    universe = sorted({str(day) for day in (session_universe or [])})
+    if universe:
+        denominator = len(universe)
+        denominator_kind = "trading_sessions"
+    else:
+        denominator = len(by_session)
+        denominator_kind = "candidate_days"
     return {
-        "sessions": len(by_session),
+        "sessions": denominator,
+        "denominator": denominator_kind,
+        "candidate_days": len(by_session),
         "blocked_sessions": blocked_sessions,
         "opportunity_sessions": opportunities,
         "cap_cents": cap_cents,
+        "min_trigger_strength": min_trigger_strength,
     }
 
 
@@ -145,6 +164,8 @@ def estimate(
     portfolio_gross_cap: float,
     per_ticker_cap: float,
     windows: tuple[int, ...] = WINDOWS,
+    min_trigger_strength: float = MIN_STRENGTH,
+    session_universe: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """单 genesis 下的估算 (每会话概率 + 各窗口期望次数)。"""
     rows = list(rows)
@@ -154,6 +175,8 @@ def estimate(
         nav_cents=nav_cents,
         portfolio_gross_cap=portfolio_gross_cap,
         per_ticker_cap=per_ticker_cap,
+        min_trigger_strength=min_trigger_strength,
+        session_universe=session_universe,
     )
     if base["sessions"] == 0:
         raise ValueError("event_table_empty")
@@ -163,6 +186,9 @@ def estimate(
         "nav_cents": nav_cents,
         "cap_cents": base["cap_cents"],
         "sessions_covered": base["sessions"],
+        "denominator": base["denominator"],
+        "candidate_days": base["candidate_days"],
+        "min_trigger_strength": base["min_trigger_strength"],
         "blocked_sessions": base["blocked_sessions"],
         "opportunity_sessions": len(base["opportunity_sessions"]),
         "opportunities_per_session": rate,
@@ -189,6 +215,8 @@ def estimate_scales(
     per_ticker_cap: float,
     scales: tuple[int, ...] = SCALES,
     windows: tuple[int, ...] = WINDOWS,
+    min_trigger_strength: float = MIN_STRENGTH,
+    session_universe: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     rows = list(rows)
     return {
@@ -201,6 +229,8 @@ def estimate_scales(
                     portfolio_gross_cap=portfolio_gross_cap,
                     per_ticker_cap=per_ticker_cap,
                     windows=windows,
+                    min_trigger_strength=min_trigger_strength,
+                    session_universe=session_universe,
                 ),
                 "scale": scale,
             }
@@ -229,7 +259,8 @@ def render(payload: dict[str, Any]) -> str:
         lines.append(
             f"  genesis ×{entry['scale']:<2} (NAV ¥{entry['nav_cents'] / 100:,.0f}"
             f" · 单票上限 ¥{cap:,.0f}):"
-            f" 覆盖 {covered} 会话 / 阻断日 {entry['blocked_sessions']}"
+            f" 分母 {covered} ({entry['denominator']}, 含候选日 {entry['candidate_days']})"
+            f" / 阻断日 {entry['blocked_sessions']}"
             f" / 有机会 {opportunities} 次"
         )
         for window, expected in entry["expected_by_window"].items():
@@ -237,6 +268,10 @@ def render(payload: dict[str, Any]) -> str:
                 f"      {window:>3} 会话窗口: 期望 {expected:.2f} 次"
                 f" → {verdict(expected)}"
             )
+    lines.append(
+        f"  口径: 只计 strength>={payload['scales'][0]['min_trigger_strength']:.2f} 的候选"
+        " (生产准入门); court 表只含有信号的日, 故分母优先取交易日历"
+    )
     sample = payload["scales"][-1].get("sample") or []
     if sample:
         lines.append(f"  最大 genesis 下命中的会话样例: {', '.join(sample)}")
@@ -251,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--unit-price-cents", type=int, default=1000)
     parser.add_argument("--portfolio-cap", type=float, default=0.02)
     parser.add_argument("--per-ticker-cap", type=float, default=0.02)
+    parser.add_argument("--min-strength", type=float, default=MIN_STRENGTH)
+    parser.add_argument("--calendar", default=None, help="交易日历 (给定时分母=交易日)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -261,12 +298,22 @@ def main(argv: list[str] | None = None) -> int:
         return 3
     try:
         rows = load_event_table(path)
+        universe = None
+        if args.calendar:
+            cal = json.loads(Path(args.calendar).read_text(encoding="utf-8"))
+            days = sorted({str(item) for item in cal})
+            span = [str(row.get("signal_date")) for row in rows]
+            if span:
+                low, high = min(span), max(span)
+                universe = [day for day in days if low <= day <= high]
         payload = estimate_scales(
             rows,
             base_genesis_units=args.genesis_units,
             unit_price_cents=args.unit_price_cents,
             portfolio_gross_cap=args.portfolio_cap,
             per_ticker_cap=args.per_ticker_cap,
+            min_trigger_strength=args.min_strength,
+            session_universe=universe,
         )
     except ValueError as exc:
         print(json.dumps({"ok": False, "code": str(exc)}, ensure_ascii=False))
