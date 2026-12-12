@@ -31,11 +31,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sqlite3
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from src.screening.offensive.v3.contracts import PositionState
 
@@ -212,6 +213,89 @@ def _collect_spine(root: Path) -> dict[str, Any]:
     )
 
 
+def _line_signature_digest(obj: Mapping[str, Any]) -> str | None:
+    """RUN 决策的经济签名 (R312 C5): counterfactual line 四字段排序后 sha256。
+
+    只取经济字段 (security/quantity/limit/两目标日) — 非经济字段 (id、时间、
+    溯源) 的差异不构成「试验产生对比」。非 run 形态 → None 不冒充。
+    """
+    lines = obj.get("counterfactual_lines")
+    if not isinstance(lines, list):
+        return None
+    normalized = []
+    for line in lines:
+        if not isinstance(line, Mapping):
+            continue
+        normalized.append(
+            {
+                "security_id": line.get("security_id"),
+                "quantity": line.get("quantity"),
+                "limit_price_cents": line.get("limit_price_cents"),
+                "target_entry_session": line.get("target_entry_session"),
+                "target_exit_session": line.get("target_exit_session"),
+            }
+        )
+    normalized.sort(key=lambda item: repr(sorted(item.items())))
+    blob = json.dumps(normalized, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _nav_series_digest(navs: Sequence[Any]) -> str | None:
+    """NAV 序列签名 (R312 C5): (as_of, nav_cents) 逐行拼接后 sha256。"""
+    if not navs:
+        return None
+    blob = "\n".join(f"{row[0]}|{row[1]}" for row in navs)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def _contrast_section(
+    arms: Mapping[str, Any], decisions: Mapping[str, Any]
+) -> dict[str, Any]:
+    """两臂是否产生差异 (R312 C5): 摘要级判定, 不复制统计。
+
+    NAV 序列签名相同 **且** 每个配对会话的决策签名相同 → degenerate
+    (试验未产生差异暴露)。任一臂缺失/无配对会话 → ``available=False``
+    (不冒充读数)。权威 Δ / log growth 由 ``scripts/v3_trial_evidence.py``
+    的 ``contrast`` 段承担 (单一实现)。
+    """
+    names = list(arms)
+    if len(names) != 2:
+        return {"available": False, "reason": "arm_count"}
+    digests = []
+    for name in names:
+        section = arms[name]
+        if not isinstance(section, Mapping) or not section.get("ok"):
+            return {"available": False, "reason": f"arm_unavailable:{name}"}
+        digest = section.get("nav_series_sha256")
+        if not isinstance(digest, str):
+            return {"available": False, "reason": f"nav_series_missing:{name}"}
+        digests.append(digest)
+    identical_decisions = 0
+    paired_sessions = 0
+    if isinstance(decisions, Mapping) and decisions.get("ok"):
+        for arm_rows in (decisions.get("sessions") or {}).values():
+            signatures = [
+                row.get("signature")
+                for row in arm_rows.values()
+                if isinstance(row, Mapping)
+            ]
+            if len(signatures) != 2 or any(not isinstance(sig, str) for sig in signatures):
+                continue
+            paired_sessions += 1
+            if signatures[0] == signatures[1]:
+                identical_decisions += 1
+    nav_identical = len(set(digests)) == 1
+    degenerate = bool(nav_identical and paired_sessions and identical_decisions == paired_sessions)
+    return {
+        "available": True,
+        "nav_series_identical": nav_identical,
+        "paired_sessions": paired_sessions,
+        "identical_decisions": identical_decisions,
+        "degenerate": degenerate,
+        "authoritative_readout": "scripts/v3_trial_evidence.py (contrast 段)",
+    }
+
+
 def _classify_decision_json(raw: str) -> dict[str, Any]:
     """读侧 verbatim 分类 (不重推导 canonical classify_pair_session)。"""
     try:
@@ -227,10 +311,15 @@ def _classify_decision_json(raw: str) -> dict[str, Any]:
         return {
             "kind": "run",
             "line_count": len(lines) if isinstance(lines, list) else None,
+            "signature": _line_signature_digest(obj),
         }
     if isinstance(obj.get("reason"), str):
-        return {"kind": "no_trade", "reason": obj["reason"]}
-    return {"kind": "unknown"}
+        return {
+            "kind": "no_trade",
+            "reason": obj["reason"],
+            "signature": "reason:" + obj["reason"],
+        }
+    return {"kind": "unknown", "signature": None}
 
 
 def _collect_decisions(root: Path) -> dict[str, Any]:
@@ -315,6 +404,7 @@ def _collect_arm(root: Path, arm: str) -> dict[str, Any]:
     )
     return _section_ok(
         nav_observation_count=len(navs),
+        nav_series_sha256=_nav_series_digest(navs),
         latest_nav=latest_nav,
         open_position_count=len(positions),
         open_positions=[
@@ -411,6 +501,7 @@ def collect_report(
         },
         "nightly": _collect_nightly(nightly_history, tail),
     }
+    report["contrast"] = _contrast_section(report["arms"], report["decisions"])
     # sidecar 新鲜度披露: immutable 冷读只见已 checkpoint 主文件, 非空 -wal
     # 意味着可能存在未落盘增量 (活写窗口/崩溃残留) —— 如实可见, 不假装新鲜。
     db_paths = {
@@ -533,6 +624,21 @@ def _render_human(report: dict[str, Any]) -> str:
                 f"arm {arm}: [{section['status']}]"
                 f" {section.get('detail') or section.get('error')}"
             )
+
+    contrast = report.get("contrast") or {}
+    if contrast.get("available") and contrast.get("degenerate"):
+        lines.append(
+            "对比: ⚠ 退化 — 双臂 NAV 序列与逐会话决策全等"
+            f" ({contrast['identical_decisions']}/{contrast['paired_sessions']} 会话)"
+            " — 试验未产生差异暴露; 权威 Δ 读数见 "
+            f"{contrast['authoritative_readout']}"
+        )
+    elif contrast.get("available"):
+        lines.append(
+            "对比: "
+            f"NAV 序列{'相同' if contrast['nav_series_identical'] else '不同'}"
+            f" · 决策相同 {contrast['identical_decisions']}/{contrast['paired_sessions']} 会话"
+        )
 
     for name in EVIDENCE_DBS:
         section = report["evidence"][name]
