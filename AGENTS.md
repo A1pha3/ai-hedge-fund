@@ -926,3 +926,14 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 **这条的意义**：R232 建的自愈链**从上线起就对这个形态失效**（畸形票不可见 + 整批拒绝），而哨兵只在「有 stale」时告警 —— 今夜是第一份证据。教训入册：**抗畸形守卫若按整批拒绝，必须同时保证畸形源本身可见**；否则守卫会变成一个静默的全链路断路器。
 
 **哨兵读数**：本轮结束时 rc 从 6 降到 **3**（`scheduler` / `v2_pipeline` / `v3_nightly` / `research_refresh` / `v2_exits` 全 OK；仍红的 `v2_signals`+`v2_ledger` 停在 20261110 待周一真实交易日，`research_data` 4/6 陈旧待下一轮 18:30 链把 flow 补齐）。零策略语义变更（宪法 #2）。
+
+**R318 根因定谳：regime 闸在共享扫描器内部，两臂在阻断日结构性同判（2026-12-12 夜，owner「继续」；纯取证，零代码改动）**：追 20260909 的「court 有 0.67 候选而 v3 双臂 NO_SIGNAL」时，真相不是 producer 漏票，而是**闸的位置**：
+
+1. **v2 当天确实找到了它**：`data/reports/setup_output_log/20260909.jsonl` 三行全部 `block_reason='regime_gate_halt'`（600403 强度 **0.67**、600792 0.56、600121 0.47）—— 检测器命中，被 regime 闸标记为 blocked。
+2. **闸在扫描器里，不在臂里**：`daily_action.scan_from_verified_snapshot` 第 4789 行 `if regime in _REGIME_GATE_BLOCK_REGIMES: blocked.append(...); continue` —— 候选在**扫描阶段**就被移出 `scan.candidates`，只留在 `scan.blocked_candidates`。
+3. **v3 producer 只吃 post-gate 候选**：`v3/producers/auto.py:89` `for candidate in scan.candidates:` —— 阻断日的候选**永远到不了臂**。
+4. ⇒ **champion(IGNORE) 与 challenger(NORMAL_ONLY) 在阻断日结构性地看到同一组（空）候选**：IGNORE 没有东西可 ignore，NORMAL_ONLY 没有东西可 block。**Δ ≡ 0 由构造保证，与窗口长度、genesis 规模、容量包络全部无关**。R313 D2（「唯二机会被 2% 包络吃掉」）与 R315（「窗口才是主杠杆」）都只在本层之上成立 —— **本层不修，r2 仍然零对比**。
+
+**旁证（同一根因的第二表现）**：09-02/09-03（证据库 regime = CRISIS）双臂报的是 `CAPACITY_EXHAUSTED` 而非 `NO_SIGNAL` —— 说明**扫描器看到的 regime 与证据库记录的不一致**（扫描器用 readiness 快照的 `snapshot.regime`，证据库用当时发布的 regime 证据），两源分歧时闸才放行候选。也就是说：r1 里唯一出现的两次「候选到达臂」不是设计使然，而是**两个 regime 源吵架的副产品**。
+
+**修法方向（下一 op，属行为变更需 owner 知情）**：v3 producer 应消费**pre-gate 候选**（`scan.candidates + [b for b in scan.blocked_candidates if b.reason == 'regime_gate_halt']`），把 regime 判定交给**臂策略**（champion IGNORE 放行 / challenger NORMAL_ONLY 阻断）—— 这是 v3 producer 面的改动，**不动 v2 生产语义**（v2 继续用 post-gate `candidates`）。在此之前，任何 r2 设计（更长窗口 / 更大 genesis / 更多阻断日）都无法产生对比。零策略语义变更（本轮纯取证）。
