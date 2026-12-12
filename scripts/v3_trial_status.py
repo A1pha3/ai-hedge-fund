@@ -264,7 +264,7 @@ def _contrast_section(
     digests = []
     for name in names:
         section = arms[name]
-        if not isinstance(section, Mapping) or not section.get("ok"):
+        if not isinstance(section, Mapping) or section.get("status") != "ok":
             return {"available": False, "reason": f"arm_unavailable:{name}"}
         digest = section.get("nav_series_sha256")
         if not isinstance(digest, str):
@@ -272,7 +272,7 @@ def _contrast_section(
         digests.append(digest)
     identical_decisions = 0
     paired_sessions = 0
-    if isinstance(decisions, Mapping) and decisions.get("ok"):
+    if isinstance(decisions, Mapping) and decisions.get("status") == "ok":
         for arm_rows in (decisions.get("sessions") or {}).values():
             signatures = [
                 row.get("signature")

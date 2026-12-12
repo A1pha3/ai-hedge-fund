@@ -39,7 +39,12 @@ def _run_decision(security: str, qty: int, limit: int, *, extra: dict | None = N
 
 
 def _arm(digest: str | None) -> dict:
-    return {"status": "ok", "ok": True, "nav_series_sha256": digest}
+    """镜像生产 `_section_ok` 的真实形状: 只有 status, 没有 ok 键。
+
+    C5 的夹具曾自造 `ok: True`, 掩盖了「生产臂段无 ok 键 → 对比行恒不渲染」
+    的真缺陷 (C6 收口) — 夹具形状必须取自生产者。
+    """
+    return status._section_ok(nav_observation_count=1, nav_series_sha256=digest)
 
 
 def _decisions(pairs: list[tuple[str, str]]) -> dict:
@@ -49,7 +54,7 @@ def _decisions(pairs: list[tuple[str, str]]) -> dict:
             "CHAMPION": {"kind": "run", "signature": champ_sig},
             "CHALLENGER": {"kind": "run", "signature": chall_sig},
         }
-    return {"status": "ok", "ok": True, "sessions": sessions}
+    return status._section_ok(session_count=len(sessions), sessions=sessions)
 
 
 def test_identical_arms_are_degenerate() -> None:
@@ -110,6 +115,18 @@ def test_no_trade_reason_signature_distinguishes_arms() -> None:
              "signature": "reason:CAPACITY_EXHAUSTED"}
     contrast = status._contrast_section(
         {"champion": _arm(None) | {"nav_series_sha256": "abc"}, "challenger": _arm("abc")},
-        {"status": "ok", "ok": True, "sessions": {"2026-09-01": {"CHAMPION": left, "CHALLENGER": right}}},
+        status._section_ok(sessions={"2026-09-01": {"CHAMPION": left, "CHALLENGER": right}}),
     )
     assert contrast["degenerate"] is False
+
+
+def test_section_ok_shape_has_status_but_no_ok_key() -> None:
+    """生产 `_section_ok` 只有 status 键 —— 夹具不得再自造 ok (C6 防漂)。"""
+    section = status._section_ok(nav_series_sha256="abc")
+    assert section["status"] == "ok"
+    assert "ok" not in section
+    contrast = status._contrast_section(
+        {"champion": section, "challenger": section}, status._section_ok(sessions={})
+    )
+    assert contrast["available"] is True
+    assert contrast["nav_series_identical"] is True
