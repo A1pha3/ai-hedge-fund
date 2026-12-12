@@ -891,3 +891,7 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 **复跑 D2 读数的最小命令**（只读，无新文件）：`sqlite3 -readonly data/v3_trial_root/decisions.sqlite3` 取 `signal_session/arm/decision_json` → 与 `evidence.sqlite3` 的 `issuer_namespace='regime'`（解 `blobs/<h[:2]>/<h[2:4]>/<h>` 取 `state`）逐会话交叉；判据 = 「危机日 × 两臂 CAPACITY_EXHAUSTED」= 被掩盖的发散机会。
 
 **对 owner 的含义**：如果目的是让官方 trial 产出可晋级的对比，正确顺序是 **P-SAP-GUARD → 新 trial（genesis ≥5× + 覆盖可成交阻断日）**；继续在 r1 上做统计或评估器修补都不会有产出。
+
+**R314 P-SAP-GUARD 落地（2026-12-12，owner「继续」；campaign-r314 1/1 completed；commit `6a5e15dd` 系）**：R313 D4 裁定的「封存 r2 之前必须落地」条件现已满足。`scripts/sap_seal_preflight.py` 把 r1 的墓碑变成一道门——**封存前**用冻结评估器自己的判据校验候选 SAP：`bootstrap_method ∈ BOOTSTRAP_METHODS` 与 `_sap_block_length(block_rule)` 两处**都 import 评估器单一实现**（复制会漂移，而漂移的正是证明 trial 成功的量具）；`_cmd_seal_trial` 在读取 params 之后、dry-run 返回之前调用它，**dry-run 与 execute 同拒且在零写入之前**（typed `sap_not_evaluable`，problems 携带评估器同源代码）。实跑对照：r1 真实 params → rc=2 且同时点名 `unregistered_method`（'wild'）与 `invalid_block_rule`（'monthly' 无数字）；合法形态（moving + '10 sessions'）→ rc=0 且 block_length=10。12 测 + 3/3 变异击杀（M3「摘除封存门」在源级断言收紧为「调用点→守卫→拒绝→dry-run 返回」四段顺序后才变 TEETH —— 只钉错误码字符串会被等价放行）。零 src 改动、零已有封存产物改动；零策略语义变更（宪法 #2）。
+
+**当前唯一在跑的事**：daemon pid 53342 存活，周一 2026-12-14 18:01 恢复真实产出；验收 = `uv run python scripts/ops_loop_health.py`（期望 rc 6→0）与 `uv run python scripts/ops_bootstrap.py --check`（rc=0 即调度器存活）。若 V1–V6 任一项红，按 `docs/runbooks/daily-action-ops.md` §生产循环活性哨兵 逐项归因。
