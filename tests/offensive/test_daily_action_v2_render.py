@@ -3132,6 +3132,25 @@ def test_stop_readiness_stale_anchor_discloses_cutoff_date(case):
     assert "连续 crisis 2 日（截至 0819）" in line
 
 
+def test_stop_readiness_stale_anchor_adds_lag_warning(case):
+    """R312 C7: 锚点落后 ≥5 自然日 → 明写「证据滞后」, 不靠读者比对日期。"""
+    view, _as_of = _stop_view(case)
+    line = _render_stop_loss_readiness_line(
+        view, regimes_by_date={"20260814": "crisis", "20260815": "crisis"},
+    )
+    assert "连续 crisis 2 日（截至 0815）" in line
+    assert "⚠ 证据滞后 5 个自然日" in line
+
+
+def test_stop_readiness_recent_anchor_has_no_lag_warning(case):
+    """滞后 1 日 (正常跨日) → 零噪声, 不出现滞后子句。"""
+    view, _as_of = _stop_view(case)
+    line = _render_stop_loss_readiness_line(
+        view, regimes_by_date={"20260818": "crisis", "20260819": "crisis"},
+    )
+    assert "证据滞后" not in line
+
+
 def test_stop_readiness_zero_streak_disclosed_when_no_crisis(case):
     """全 normal 史 → 连续 crisis 0 日照实显示 (触发行不静默省略)。"""
     view, _as_of = _stop_view(case)

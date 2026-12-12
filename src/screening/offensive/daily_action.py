@@ -1946,6 +1946,7 @@ def _is_finite_number(value: object) -> bool:
 # 两个输入之一 — 与 risk_framework.drawdown_action 的 -15% 降仓线同源
 # (paper_tracker.drawdown_action: <=-0.15 decrease / <=-0.20 liquidate)。
 _STOP_READINESS_DRAWDOWN_REF = -0.15
+_STOP_READINESS_ANCHOR_STALE_DAYS = 5  # regime 锚点滞后阈值 (自然日; 覆盖一个周末+假日)
 
 
 def _crisis_streak(
@@ -2186,7 +2187,15 @@ def _render_stop_loss_readiness_line(
                     if anchor < as_of
                     else ""
                 )
-                clauses.append(f"连续 crisis {streak} 日{anchor_note}")
+                # R312 C7: 日期自暴露 != 读者会读日期 — 锚点落后达 STALE 阈值时
+                # 明写「证据滞后 N 个交易日」(R207 对账行同款)。
+                lag_days = (as_of - anchor).days if anchor < as_of else 0
+                lag_note = (
+                    f" ⚠ 证据滞后 {lag_days} 个自然日"
+                    if lag_days >= _STOP_READINESS_ANCHOR_STALE_DAYS
+                    else ""
+                )
+                clauses.append(f"连续 crisis {streak} 日{anchor_note}{lag_note}")
 
         valuation = getattr(getattr(run, "service_run", None), "valuation", None)
         drawdown = getattr(valuation, "drawdown", None)
