@@ -43,9 +43,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sqlite3
 import sys
 from datetime import date, datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, Mapping, NamedTuple, Sequence
 
@@ -280,6 +282,95 @@ def build_paired_points(
             )
         )
     return tuple(points)
+
+
+def compute_trial_contrast(
+    points: Sequence[PairedNavPoint],
+    run_rows: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
+    """双臂对比读数 (R312): 这次试验到底有没有产生对比。
+
+    paired trial 的意义是测 champion − challenger。若两臂逐点阶梯比值全等,
+    且每个 RUN 会话的 counterfactual line 逐字段相同, 则官方 Δ **结构性为 0**
+    —— 任何统计都不可能产生功效。该事实必须先于「评估器是否可用」被看见:
+    现有输出只有「结算双臂对称: ok」, 对称反而被读成优点。
+
+    累计 log growth 由阶梯比值精确乘积推导 (Fraction), 浮点仅用于显示;
+    空点集 → None (未开始/未播种, 不冒充读数)。
+    """
+    if not points:
+        return None
+    champion_growth = Fraction(1)
+    challenger_growth = Fraction(1)
+    identical_points = 0
+    for point in points:
+        champion_step = Fraction(
+            point.champion_nav_numerator, point.champion_nav_denominator
+        )
+        challenger_step = Fraction(
+            point.challenger_nav_numerator, point.challenger_nav_denominator
+        )
+        champion_growth *= champion_step
+        challenger_growth *= challenger_step
+        if champion_step == challenger_step:
+            identical_points += 1
+
+    by_session: dict[str, dict[str, Any]] = {}
+    for row in run_rows:
+        by_session.setdefault(str(row.get("signal_session")), {})[
+            str(row.get("arm")).upper()
+        ] = row.get("decision")
+    compared_sessions = 0
+    identical_sessions = 0
+    for _session, arms in sorted(by_session.items()):
+        champion = arms.get("CHAMPION")
+        challenger = arms.get("CHALLENGER")
+        if champion is None or challenger is None:
+            continue
+        compared_sessions += 1
+        if _line_signature(champion) == _line_signature(challenger):
+            identical_sessions += 1
+
+    paired_delta = math.log(float(champion_growth / challenger_growth))
+    degenerate = identical_points == len(points)
+    reason = None
+    if degenerate and compared_sessions and identical_sessions == compared_sessions:
+        reason = (
+            "双臂逐点阶梯全等且全部 RUN 会话决策逐字段相同 — 试验未产生差异暴露,"
+            " 官方 Δ 结构性为 0 (champion ≡ challenger)"
+        )
+    elif degenerate:
+        reason = "双臂逐点阶梯比值全等 — 无差异暴露 (RUN 决策同一性未确认)"
+    return {
+        "sessions": len(points),
+        "identical_points": identical_points,
+        "champion_log_growth": math.log(float(champion_growth)),
+        "challenger_log_growth": math.log(float(challenger_growth)),
+        "paired_delta_log": paired_delta,
+        "run_sessions_compared": compared_sessions,
+        "run_sessions_identical": identical_sessions,
+        "degenerate": degenerate,
+        "reason": reason,
+    }
+
+
+def _line_signature(decision: Mapping[str, Any]) -> tuple[tuple[Any, ...], ...]:
+    """决策的 counterfactual line 归一签名 (零对比判定用, 不比非经济字段)。"""
+    lines = decision.get("counterfactual_lines") or []
+    signature = []
+    for line in lines:
+        if not isinstance(line, Mapping):
+            continue
+        signature.append(
+            (
+                line.get("security_id"),
+                line.get("quantity"),
+                line.get("limit_price_cents"),
+                line.get("target_entry_session"),
+                line.get("target_exit_session"),
+            )
+        )
+    return tuple(sorted(signature, key=repr))
 
 
 def _as_int(value: Any, arm: str, day: date) -> int:
@@ -1245,6 +1336,7 @@ def collect_evidence(
             ),
         },
         "paired_points": len(points),
+        "contrast": compute_trial_contrast(points, run_rows),
         "first_session": sessions[0].isoformat() if sessions else None,
         "last_session": sessions[-1].isoformat() if sessions else None,
         "frozen_evaluation": compute_frozen_component_bounds(
@@ -1292,6 +1384,24 @@ def render_human(payload: Mapping[str, Any]) -> str:
             payload["decision_summary"]["no_trade"],
         )
     )
+    contrast = payload.get("contrast")
+    if isinstance(contrast, dict):
+        if contrast.get("degenerate"):
+            lines.append(
+                f"对比: ⚠ 退化 — {contrast['reason']}"
+                f" (RUN 会话逐字段相同 {contrast['run_sessions_identical']}"
+                f"/{contrast['run_sessions_compared']} · 逐点全等"
+                f" {contrast['identical_points']}/{contrast['sessions']})"
+            )
+        else:
+            lines.append(
+                f"对比: Δlog={contrast['paired_delta_log']:+.6f}"
+                f" · champ {contrast['champion_log_growth']:+.6f}"
+                f" / chall {contrast['challenger_log_growth']:+.6f}"
+                f" · 差异会话"
+                f" {contrast['run_sessions_compared'] - contrast['run_sessions_identical']}"
+                f"/{contrast['run_sessions_compared']}"
+            )
     frozen = payload["frozen_evaluation"]
     if frozen["status"] == "blocked":
         lines.append(
