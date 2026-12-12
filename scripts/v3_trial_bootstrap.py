@@ -870,6 +870,22 @@ def _cmd_seal_trial(args: argparse.Namespace) -> int:
     stage_id = raw_params["stage"].get("stage_id")
     if not stage_id:
         raise SystemExit(_fail("params_stage_id_missing", "stage.stage_id"))
+
+    # R314 (P-SAP-GUARD): 封存前校验 SAP 是否能被冻结评估器解析 —— r1 的
+    # block_rule='monthly'(无数字)/bootstrap_method='wild' 曾在评估器处
+    # fail-closed 却在封存时被放行, 终评估日什么也产不出。dry-run 与 execute
+    # 同拒, 且发生在任何写入之前。判据 import 评估器单一实现 (不复制)。
+    from sap_seal_preflight import check_sap_compatibility
+
+    compatibility = check_sap_compatibility(raw_params["sap"])
+    if not compatibility["ok"]:
+        raise SystemExit(
+            _fail(
+                "sap_not_evaluable",
+                "sealed SAP could never be assessed by the frozen evaluator",
+                problems=compatibility["problems"],
+            )
+        )
     if not args.execute:
         return _ok(
             {
