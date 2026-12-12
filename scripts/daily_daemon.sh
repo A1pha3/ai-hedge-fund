@@ -67,13 +67,35 @@ NIGHT_MM="${DAEMON_NIGHT_MM:-0}"
 NIGHTLY_SCRIPT="${DAEMON_NIGHTLY:-scripts/v3_trial_nightly.sh}"
 RESEARCH_SCRIPT="${DAEMON_RESEARCH:-scripts/research_data_refresh.sh}"
 STATE_DIR="${DAEMON_STATE_DIR:-$REPO/logs}"
+# R312: 启动自检哨兵 (可注入; 缺席时只打印跳过, 绝不阻断 daemon)
+LOOP_HEALTH="${DAEMON_LOOP_HEALTH:-scripts/ops_loop_health.py}"
+LOOP_HEALTH_PY="${DAEMON_LOOP_HEALTH_PY:-$PY}"
 
 cd "$REPO" || { echo "cd fail" >&2; exit 80; }
+
+# ---- R312: 启动自检 (重启是唯一必然发生的醒来点 → 必须自报停机缺口) ----
+report_loop_health() {
+    local today out rc
+    today=$(date '+%Y%m%d')
+    if [ ! -f "$LOOP_HEALTH" ]; then
+        echo "[$(date '+%F %T')] 循环健康: 哨兵缺席 ($LOOP_HEALTH) — 跳过启动自检"
+        return 0
+    fi
+    out=$("$LOOP_HEALTH_PY" "$LOOP_HEALTH" --as-of "$today" 2>&1)
+    rc=$?
+    if [ "$rc" -eq 0 ]; then
+        echo "[$(date '+%F %T')] 循环健康: 全部生产者当前 (启动自检 PASS)"
+    else
+        echo "[$(date '+%F %T')] ⚠ 循环健康: 启动自检发现 $rc 项异常 — 上次停机期间产出可能缺失:"
+        printf '%s\n' "$out" | sed 's/^/    /'
+    fi
+    return 0  # 自检绝不阻断 daemon (运行可用性优先)
+}
 
 # ---- selftest 模式判定 (必须先于生产锁: selftest 绝不触碰锁/pid) ----
 SELFTEST=0
 case "${1:-}" in
-    --selftest-once|--print-config|--selftest-next-trigger|--selftest-dispatch|--selftest-due|--selftest-catchup) SELFTEST=1 ;;
+    --selftest-once|--print-config|--selftest-next-trigger|--selftest-dispatch|--selftest-due|--selftest-catchup|--selftest-startup) SELFTEST=1 ;;
 esac
 
 # ---- 调度数学: 纯 bash (R54: 不依赖应用解释器) ----
@@ -250,6 +272,9 @@ if [ "$SELFTEST" -eq 1 ]; then
                 consume_slot "$_k"
             done
             exit 0 ;;
+        --selftest-startup)  # 仅执行启动自检 (R312; 不触碰锁/pid)
+            report_loop_health
+            exit 0 ;;
     esac
 fi
 
@@ -270,6 +295,7 @@ fi
 trap 'rm -rf "$LOCKDIR"' EXIT
 echo $$ > logs/.daily_daemon.pid
 echo "[$(date '+%F %T')] daemon 启动, pid=$$ (每天 $(printf '%02d:%02d' "$TRIGGER_HH" "$TRIGGER_MM") 触发; 停止: kill $$)"
+report_loop_health
 
 # --now: 启动时立即执行一轮 (验证/补跑用)
 if [ "${1:-}" = "--now" ]; then
