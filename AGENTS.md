@@ -875,3 +875,19 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 ⇒ **结论**：本 trial 的对比不是被窗口设计或统计功效杀死的，而是被「**阻断日的可成交信号稀缺 + 资本包络掩盖策略差异**」杀死的（R213 早已量化：2% cap 下仅 ~45% 候选可单手成交）。**重设 trial 的必要条件**（owner 决策）：窗口需覆盖足够多*可成交*的阻断日信号，或先在检查中把「capacity 是否掩盖 admission 差异」作为独立读数（现无此读数），或放开 envelope 至能容纳 rank-1 成手（R105 登记的影子资本额度 owner 决策）。
 
 **关于 `autodev 60`（如实）**：本轮之后 frontier 已无 60 个可诚实执行的 operation —— 剩余项全部是 owner 门控（durable 调度 / trial 重设 / 影子资本额度 / SAP↔评估器 / n≥30 立案门待触发）或需等周一真实数据回流才有意义。继续产出会违反宪法「不为制造工作量持续选择低价值 operation」；正确动作是 `product_review` + 上述决策点，而非再凑 50 轮。
+
+**R313 决策落定（2026-12-12，owner 委托「你来按最优的解法给我选」；campaign-r313 三选三执行）**：D1–D5 五项由我按**证据**裁定，不是按「听起来稳妥」：
+
+- **D1 调度持久化 = 「唤醒补跑 + 一条命令自愈」**（不选 launchd）。理由是本机硬约束：外置卷 `/Volumes/...` 受 macOS TCC 保护，**launchd/cron 读卷上文件被拒（AGENTS 2026-08-18 探针实测 rc=126/78）** —— 恢复 launchd 在这台机器上根本不可行，不是取舍问题。落地 `scripts/ops_bootstrap.py`（R313 C1，`ops_bootstrap` 幂等入口：判定复用 `ops_loop_health.check_scheduler` 单一实现 → 死则以系统 PATH 拉起 `daily_daemon.sh` 并轮询等 pid 生效 → 复核；**不重试第二次**，避免把 TCC/解释器故障掩盖成噪声；`--check` 纯只读）。8 测 + 变异；实跑 `--check` 绿。
+
+- **D2 Trial 重设 = 先补「容量掩盖 admission」读数再定参数**。读数已做（一次性、可复跑命令见下）：窗口 20 会话 = **12 NORMAL + 8 CRISIS**；3 个 RUN **全在 NORMAL**；8 个危机日中 **2 日（09-02/09-03）双臂均 `CAPACITY_EXHAUSTED`**、6 日 `NO_SIGNAL`。⇒ **本 trial 唯一的发散机会只有那 2 天，且被 2% 包络吃掉**；换更长的窗口若仍无「可成交的阻断日信号」，会复制同一退化。
+
+- **D3 资本额度 = 先量化，且结论是「额度才是绑定约束」**。R213 已量化 2% cap 下仅 ~45% 候选可单手成手、genesis 5× → ~90%、10× → ~97%。结合 D2 的 2 天读数：**重跑 trial 的绑定点是 genesis 规模，不是窗口长度**。但 genesis 落账即永久经济事实 → 调额 = 新 trial（`trial-btst-regime-r2`），不是改 r1。
+
+- **D4 SAP↔评估器 = 两个既有选项都不选（都不是最优）**。改 SAP = 见数据后调参（违宪 #13）；改评估器 = 改用于证明它成功的量具（明令禁止）。**正确裁定：r1 的官方评估不可恢复，按「无晋级、无处罚」关账**；防复发的手段是**封存前 SAP↔评估器兼容性校验**（import 评估器的 `BOOTSTRAP_METHODS` 与 `_sap_block_length`，封存路径 fail-closed，错误码与评估器同源）—— 该 op 登记为 `P-SAP-GUARD`，触发条件 = 在封存 r2 之前必须落地。
+
+- **D5 n≥30 立案门 = 保持待触发**（现 n=27），触发后按 runbook S1–S5 只报告不处置。
+
+**复跑 D2 读数的最小命令**（只读，无新文件）：`sqlite3 -readonly data/v3_trial_root/decisions.sqlite3` 取 `signal_session/arm/decision_json` → 与 `evidence.sqlite3` 的 `issuer_namespace='regime'`（解 `blobs/<h[:2]>/<h[2:4]>/<h>` 取 `state`）逐会话交叉；判据 = 「危机日 × 两臂 CAPACITY_EXHAUSTED」= 被掩盖的发散机会。
+
+**对 owner 的含义**：如果目的是让官方 trial 产出可晋级的对比，正确顺序是 **P-SAP-GUARD → 新 trial（genesis ≥5× + 覆盖可成交阻断日）**；继续在 r1 上做统计或评估器修补都不会有产出。
