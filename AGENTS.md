@@ -865,3 +865,13 @@ uv run pytest tests/offensive/test_daily_action_cache_refresh.py -v  # 涨停注
 **过程如实（三处自家缺陷，全部当场收敛）**：① 冻结验证命令路径笔误 **两次**（C4 → `tests/test_v3_trial_evidence.py` 实为 `tests/offensive/v3/orchestration/…`；C7 → `tests/test_daily_action_v2_render.py` 实为 `tests/offensive/…`），均按协议 `operation.stop` 于树变更之前，教训入册：**声明前必须 ls 验证每个测试路径**。② C7b 冻结命令跑整份渲染套件 >20min 未完成（夹具慢，22 个 readiness 测就要 2m53s），收窄为 `-k stop_readiness` 后重声明——声明的验证成本必须实测。③ 首轮变异探针用 shell 循环被 30s 工具超时截断，把变异留在 slot 文件里（当时读到的是被污染实现）——**变异探针必须单进程驱动 apply→pytest→restore→sha 断言**（R311 同款教训第二次）。campaign 预算事实：D 因两次声明缺陷触发 `no_progress` 上限关账（0 交付），E/F 顺次开启；total attempts 9 delivered + 3 stopped。
 
 **零策略语义变更（宪法 #2）**：全部为披露/哨兵/文档面；不改 regime gate、阈值、仓位、退出策略、trial 语义或评估器。
+
+**R312 追加：trial 零对比的解剖（2026-12-12，observe-only，逐项机械取证）**——为什么 `trial-btst-regime-r1` 的 Δ 结构性为 0，三个候选原因逐条定谳：
+
+1. **窗口 regime 构成不是原因**：20 会话 = 12 NORMAL + **8 CRISIS**（证据库 `issuer_namespace='regime'` 解 blobs 逐会话核对）。窗口**有**阻断日，设计上本可产生对比。
+2. **信号全部落在同判 regime**：3 个 RUN 会话（09-07 / 09-08 / 09-21）**全部 NORMAL** → champion(IGNORE) 与 challenger(NORMAL_ONLY) 同判，逐字段相同的 counterfactual line 由此而来。
+3. **唯一的发散机会被资本包络吃掉**：8 个 CRISIS 日中，6 日双臂 `NO_SIGNAL`，另外 **2 日（09-02 / 09-03）双臂均报 `CAPACITY_EXHAUSTED`** —— 有候选、但 2% 组合帽（genesis ¥100k → 每日 ≈¥2,000）先耗尽容量，challenger 的 regime 阻断根本没有机会显形。
+
+⇒ **结论**：本 trial 的对比不是被窗口设计或统计功效杀死的，而是被「**阻断日的可成交信号稀缺 + 资本包络掩盖策略差异**」杀死的（R213 早已量化：2% cap 下仅 ~45% 候选可单手成交）。**重设 trial 的必要条件**（owner 决策）：窗口需覆盖足够多*可成交*的阻断日信号，或先在检查中把「capacity 是否掩盖 admission 差异」作为独立读数（现无此读数），或放开 envelope 至能容纳 rank-1 成手（R105 登记的影子资本额度 owner 决策）。
+
+**关于 `autodev 60`（如实）**：本轮之后 frontier 已无 60 个可诚实执行的 operation —— 剩余项全部是 owner 门控（durable 调度 / trial 重设 / 影子资本额度 / SAP↔评估器 / n≥30 立案门待触发）或需等周一真实数据回流才有意义。继续产出会违反宪法「不为制造工作量持续选择低价值 operation」；正确动作是 `product_review` + 上述决策点，而非再凑 50 轮。
