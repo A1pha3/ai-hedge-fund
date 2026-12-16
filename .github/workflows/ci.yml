@@ -25,7 +25,7 @@ jobs:
         run: uv sync --group dev --frozen
 
       - name: Run backend tests
-        run: uv run pytest tests/auth/test_utils.py tests/auth/test_dependencies.py tests/backend/test_api_key_routes.py tests/backend/test_storage_routes.py tests/test_akshare_proxy_safety.py tests/test_tushare_df_cache.py tests/test_data_cache_scripts.py -q
+        run: uv run pytest tests/auth/test_utils.py tests/auth/test_dependencies.py tests/backend/test_api_key_routes.py tests/backend/test_storage_routes.py tests/test_akshare_proxy_safety.py tests/test_tushare_df_cache.py tests/test_data_cache_scripts.py tests/agent_contracts/ -q
 
   frontend-build:
     runs-on: ubuntu-latest

@@ -5,9 +5,9 @@ docs/winrate_payoff_optimization_charter.md 是 owner 指定的胜率/赔率工�
 可机械判定的引用卫生与注册锚不变量, 不约束内容与措辞 (活文档逐轮更新是
 设计行为, 不是漂移):
 
-- G1: 宪章引用的每个 R 轮号必须能在 AGENTS.md (轮次台账) 解析 — 防幻影
-  轮号 (R170-R175 入册缺口先例: 交付在而台账无, 后续引用者无从核对)。
-- G2: 宪章引用的每个 8 位哈希短引用必须出现在 AGENTS.md — 防幻影提交引用。
+- G1: 宪章引用的每个 R 轮号必须能在 git 提交历史解析 — 防幻影轮号
+  (2026-12-16 审计: 不再依赖 1.2MB 的追加式 AGENTS.md 台账, 直接查 git log)。
+- G2: 宪章引用的每个 8 位哈希短引用必须对应 git 历史中的真实提交 — 防幻影引用。
 - G3: 杠杆台账标题字母唯一 — 防并行会话重复追加同一杠杆字母。
 - G4 (Op2 钉): 杠杆 F 的注册锚数字 (R168 预注册决定性对比) 逐字钉死 —
   预注册一经注册不可回溯调整 (宪章 §4), 数字漂移即失真。
@@ -16,17 +16,17 @@ docs/winrate_payoff_optimization_charter.md 是 owner 指定的胜率/赔率工�
 - G6 (Op6 自证): 守卫本体在位自证 — 六个测试函数与两个解析正则必须在场
   (防守卫被静默删除; 函数体被掏空而签名在场的形态不可达, 如实成文)。
 
-引用方向单向 (宪章 → AGENTS.md); 测试只读 tracked 文本文件, 零宿主数据
-资产依赖 (R10 slot 自足纪律)。
+引用方向单向 (宪章 → git 历史); 测试只读 tracked 宪章文本与本地 git 元数据,
+零宿主数据资产依赖 (R10 slot 自足纪律)。
 """
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CHARTER_REL = "docs/winrate_payoff_optimization_charter.md"
-AGENTS_REL = "AGENTS.md"
 
 # G4: R168 注册锚的判定性数字 (预注册不可漂移; 字符串逐字取自宪章杠杆 F 小节)
 REGISTERED_ANCHOR_PIN = (
@@ -39,8 +39,8 @@ REGISTERED_ANCHOR_PIN = (
 
 # G6: 守卫自证清单 (测试函数名 + 两个解析正则字面量)
 SELF_PROOF_NAMES = (
-    "test_charter_round_refs_resolve_in_agents_ledger",
-    "test_charter_commit_shorthands_resolve_in_agents_ledger",
+    "test_charter_round_refs_resolve_in_git_history",
+    "test_charter_commit_shorthands_resolve_in_git_history",
     "test_charter_lever_headings_letters_unique",
     "test_charter_lever_f_registered_anchor_numbers_pinned",
     "test_charter_lever_f_owner_gate_neutrality_pinned",
@@ -53,26 +53,46 @@ def _read(rel: str) -> str:
     return (REPO_ROOT / rel).read_text(encoding="utf-8")
 
 
+def _git_history_subjects() -> str:
+    result = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "log", "--all", "--format=%H %s"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+def _git_commit_hashes() -> set[str]:
+    result = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-list", "--all"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {line.strip() for line in result.stdout.splitlines() if line.strip()}
+
+
 def _lever_f_section(text: str) -> str:
     match = re.search(r"^### 杠杆 F：.*?(?=^## )", text, flags=re.M | re.S)
     assert match, "杠杆 F 小节缺席"
     return match.group(0)
 
 
-def test_charter_round_refs_resolve_in_agents_ledger():
-    """G1: 宪章引用的 R 轮号必须在 AGENTS.md 有落点 (防幻影轮号)。"""
-    agents = _read(AGENTS_REL)
+def test_charter_round_refs_resolve_in_git_history():
+    """G1: 宪章引用的 R 轮号必须在 git 提交历史有落点 (防幻影轮号)。"""
+    history = _git_history_subjects()
     rounds = sorted(set(re.findall(r"\bR(\d{2,3})\b", _read(CHARTER_REL))))
-    missing = [r for r in rounds if not re.search(r"\bR" + r + r"\b", agents)]
-    assert missing == [], "宪章引用的轮号在 AGENTS.md 无解析: R" + ",".join(missing)
+    missing = [r for r in rounds if not re.search(r"\bR" + r + r"\b", history)]
+    assert missing == [], "宪章引用的轮号在 git 历史无解析: R" + ",".join(missing)
 
 
-def test_charter_commit_shorthands_resolve_in_agents_ledger():
-    """G2: 宪章引用的 8 位哈希短引用必须在 AGENTS.md 出现 (防幻影提交)。"""
-    agents = _read(AGENTS_REL)
+def test_charter_commit_shorthands_resolve_in_git_history():
+    """G2: 宪章引用的 8 位哈希短引用必须对应真实提交 (防幻影提交)。"""
+    hashes = _git_commit_hashes()
     shorthands = sorted(set(re.findall(r"`([0-9a-f]{8})`", _read(CHARTER_REL))))
-    missing = [s for s in shorthands if s not in agents]
-    assert missing == [], "宪章引用的哈希在 AGENTS.md 无解析: " + ",".join(missing)
+    missing = [s for s in shorthands if not any(h.startswith(s) for h in hashes)]
+    assert missing == [], "宪章引用的哈希在 git 历史无解析: " + ",".join(missing)
 
 
 def test_charter_lever_headings_letters_unique():
