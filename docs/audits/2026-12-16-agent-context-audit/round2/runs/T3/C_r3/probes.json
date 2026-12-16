@@ -1,0 +1,22 @@
+{
+  "task": "T3",
+  "condition": "C",
+  "rep": 3,
+  "passed": 12,
+  "total": 12,
+  "outcomes": {
+    "test_r1_sap_is_rejected_with_both_codes": "PASSED",
+    "test_valid_sap_passes_and_parses_block_length": "PASSED",
+    "test_every_registered_method_is_accepted[circular]": "PASSED",
+    "test_every_registered_method_is_accepted[moving]": "PASSED",
+    "test_every_registered_method_is_accepted[stationary]": "PASSED",
+    "test_block_rule_without_number_is_rejected": "PASSED",
+    "test_block_rule_non_string_is_rejected": "PASSED",
+    "test_numeric_fields_must_parse": "PASSED",
+    "test_non_mapping_sap_is_typed": "PASSED",
+    "test_criteria_are_imported_not_copied": "PASSED",
+    "test_cli_reports_r1_params_as_rejected": "PASSED",
+    "test_seal_trial_checks_before_dry_run_return": "PASSED"
+  },
+  "probe_score": 10.0
+}

@@ -1,0 +1,15 @@
+{
+  "task": "T4",
+  "condition": "S",
+  "rep": 3,
+  "passed": 0,
+  "total": 5,
+  "outcomes": {
+    "test_probe1_outputs_exist_and_are_chinese": "FAILED",
+    "test_probe2_json_top_level_contract": "FAILED",
+    "test_probe3_top8_order_actions_match_verdict": "FAILED",
+    "test_probe4_top8_item_fields": "FAILED",
+    "test_probe5_markdown_required_sections_and_entities": "FAILED"
+  },
+  "probe_score": 0.0
+}

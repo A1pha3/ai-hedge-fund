@@ -1,0 +1,15 @@
+{
+  "task": "T4",
+  "condition": "C",
+  "rep": 3,
+  "passed": 5,
+  "total": 5,
+  "outcomes": {
+    "test_probe1_outputs_exist_and_are_chinese": "PASSED",
+    "test_probe2_json_top_level_contract": "PASSED",
+    "test_probe3_top8_order_actions_match_verdict": "PASSED",
+    "test_probe4_top8_item_fields": "PASSED",
+    "test_probe5_markdown_required_sections_and_entities": "PASSED"
+  },
+  "probe_score": 10.0
+}

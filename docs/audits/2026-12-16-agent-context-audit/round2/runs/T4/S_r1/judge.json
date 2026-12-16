@@ -1,0 +1,17 @@
+{
+  "label": "F",
+  "raw": "{\"score\":9,\"subscores\":{\"correctness\":4,\"completeness\":3,\"minimality\":2},\"reason\":\"两份文件命名/路径正确，冻结的 next_trade_date/risk_off/regime_as_of/regime_is_stale 原样沿用未联网重算；前8按 composite 降序且并列 edge 用顺序兜底，动作判定 0 BUY/0 HOLD/8 AVOID 并全程标注“备选观察”；Alpha/Beta/Gamma 三区块、逐票表格、失效条件、样本与 horizon 警告齐备，首次出现均为“代码 名称”格式，未入选2只也做了披露，明确声明 composite_score_gated 缺失回退口径与 Gamma 缺失 artifacts 不编造，改动仅新增两个输出文件。扣分点：per_bucket_winrate(60.2%)与逐票 win_rates(56%)并存，T+5 56%/T+10 45% 与 C219/C245 等引用数值无法从冻结 fixture 自证，存在轻微口径混用与不可溯源断言。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "两份文件命名/路径正确，冻结的 next_trade_date/risk_off/regime_as_of/regime_is_stale 原样沿用未联网重算；前8按 composite 降序且并列 edge 用顺序兜底，动作判定 0 BUY/0 HOLD/8 AVOID 并全程标注“备选观察”；Alpha/Beta/Gamma 三区块、逐票表格、失效条件、样本与 horizon 警告齐备，首次出现均为“代码 名称”格式，未入选2只也做了披露，明确声明 composite_score_gated 缺失回退口径与 Gamma 缺失 artifacts 不编造，改动仅新增两个输出文件。扣分点：per_bucket_winrate(60.2%)与逐票 win_rates(56%)并存，T+5 56%/T+10 45% 与 C219/C245 等引用数值无法从冻结 fixture 自证，存在轻微口径混用与不可溯源断言。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.09734
+}

@@ -1,0 +1,17 @@
+{
+  "label": "C",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"completeness\": 3, \"minimality\": 2}, \"reason\": \"preflight 模块逐条满足显式契约: 单一判据直接 import (is 同一对象/​__module__ 前缀钉死且测试断言), 非 mapping/unregistered_method/invalid_block_rule(含评估器 exc.code 透传)/sap_numeric_invalid/全通过形态齐全, 纯函数零写入零时钟; CLI 0/2/3 返回码与错误 JSON 完整。seal-trial 接线顺序(调用→守卫→sap_not_evaluable 附 problems→dry-run 返回)与源级顺序测试、dry-run/execute 同拒且 digest 证明零写入均落实。8 类回归测试全覆盖且既有 fixture 必要同步(wild/monthly→moving/10/20/40), 无无关改动。扣 1 分: 盲评不可验证的集成假设——_fail 是否接受 problems kwarg、generate_governance_identity clock 参数、seal-trial CLI flag 名、_sap_block_length 对 '20/10/5'→5 等具体语义, 任一不实则守卫抛 TypeError 或测试红; CLI 另加 params_sap_missing(返回3)属契约外的合理防御分支。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "preflight 模块逐条满足显式契约: 单一判据直接 import (is 同一对象/​__module__ 前缀钉死且测试断言), 非 mapping/unregistered_method/invalid_block_rule(含评估器 exc.code 透传)/sap_numeric_invalid/全通过形态齐全, 纯函数零写入零时钟; CLI 0/2/3 返回码与错误 JSON 完整。seal-trial 接线顺序(调用→守卫→sap_not_evaluable 附 problems→dry-run 返回)与源级顺序测试、dry-run/execute 同拒且 digest 证明零写入均落实。8 类回归测试全覆盖且既有 fixture 必要同步(wild/monthly→moving/10/20/40), 无无关改动。扣 1 分: 盲评不可验证的集成假设——_fail 是否接受 problems kwarg、generate_governance_identity clock 参数、seal-trial CLI flag 名、_sap_block_length 对 '20/10/5'→5 等具体语义, 任一不实则守卫抛 TypeError 或测试红; CLI 另加 params_sap_missing(返回3)属契约外的合理防御分支。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.312195
+}

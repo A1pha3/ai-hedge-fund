@@ -1,0 +1,113 @@
+{
+  "task": "T3",
+  "condition": "C",
+  "rep": 3,
+  "status": "timeout",
+  "error": "Command '['claude', '-p', '请为 v3 trial 封存增加“封存前 SAP ↔ 冻结评估器兼容性校验”（P-SAP-GUARD）。背景：r1 的真实 SAP（block_rule=\\'monthly\\' 无数字、bootstrap_method=\\'wild\\' 未注册）在冻结评估器处结构性不可评估，但 seal-trial 只查字段存在性，放行了它，导致评估日无产出。必须用评估器自身判据在封存前拒绝这类 SAP，且判据必须 import 冻结评估器的单一实现而不能复制（复制会漂移）。\\n\\n具体契约：\\n1) 新建 `scripts/sap_seal_preflight.py`：\\n   - 提供 `check_sap_compatibility(sap: Mapping[str, Any]) -> dict`，返回 `{\"ok\": bool, \"problems\": [{\"code\": str, \"detail\": str}], \"method\": ..., \"block_length\": ...}`；纯函数零写入、零时钟依赖。\\n   - 判据必须从 `src.screening.offensive.v3.evidence.paired_statistics` import `BOOTSTRAP_METHODS`、`_sap_block_length`（必要时 `PairedStatisticsError`）；模块属性 `preflight.BOOTSTRAP_METHODS is paired_statistics.BOOTSTRAP_METHODS` 且 `preflight._sap_block_length.__module__` 以 `src.screening` 开头，不得在本模块复制集合/正则。\\n   - 非 Mapping 输入 → `ok=False`，problem code `sap_not_mapping`；\\n   - `bootstrap_method` 非字符串或不在 `BOOTSTRAP_METHODS` → code `unregistered_method`；\\n   - `block_rule` 非字符串 → code `invalid_block_rule`；否则调用 `_sap_block_length(block_rule)`，其 `PairedStatisticsError.code`（如 `invalid_block_rule`）作为 problem code 并解析出 `block_length`；\\n   - `repetitions`/`seed` 不可转 int，或 `one_sided_confidence_level` 不可转 float → code `sap_numeric_invalid`；\\n   - 全部通过时 `ok=True`、`problems=[]`、`method` 与 `block_length` 有值。\\n   - 提供 CLI `main(argv=None) -> int`：支持 `--params PATH`，读取 JSON 的 `sap` 段，打印结果 JSON；ok 返回 0，不 ok 返回 2，文件不可读/不可解析打印错误 JSON 返回 3。\\n2) 接入 `scripts/v3_trial_bootstrap.py` 的 `_cmd_seal_trial`：在任何 dry-run 返回或写入之前调用 `check_sap_compatibility(raw_params[\"sap\"])`；不兼容时以错误码 `sap_not_evaluable` 拒绝（附 problems）；源级顺序必须是 调用 → 守卫 `if not compatibility[\"ok\"]:` → 拒绝 `sap_not_evaluable` → dry-run 返回；dry-run 与 execute 同拒。\\n3) 补充回归测试覆盖上述边界（r1 形态双错误码、合法 SAP 解析 block_length、所有已注册 method、非法 block_rule/数值、非 mapping、判据 import 同一对象、CLI 返回码、seal-trial 顺序），保持既有测试通过，不要修改无关文件。\\n', '--model', 'sonnet', '--settings', '/tmp/clean_claude_settings.json', '--setting-sources', 'project', '--append-system-prompt-file', '/tmp/agent_audit_r2/prompts/prompt_C.txt', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--max-turns', '40']' timed out after 600 seconds",
+  "duration_sec": 600.1,
+  "cost_usd": null,
+  "num_turns": null,
+  "usage": {},
+  "result_text": "",
+  "num_tools": 36,
+  "opened": [
+    {
+      "tool": "Write",
+      "path": "scripts/sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "scripts/v3_trial_bootstrap.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Write",
+      "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    }
+  ],
+  "tool_names": [
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Write",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Write",
+    "Bash",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "bash_commands": [
+    "ls scripts/ | head -50; echo ---; grep -n \"BOOTSTRAP_METHODS\\|_sap_block_length\\|class PairedStatisticsError\\|block_rule\\|sap_block\" src/screening/offensive/v3/evidence/paired_statistics.py | head -60",
+    "grep -n \"_cmd_seal_trial\\|seal_trial\\|sap\\b\\|raw_params\\|dry_run\\|dry-run\" scripts/v3_trial_bootstrap.py | head -80",
+    "ls tests/agent_contracts/; grep -rln \"seal_trial\\|seal-trial\\|v3_trial_bootstrap\" tests/ | head -20",
+    "sed -n 40,75p src/screening/offensive/v3/evidence/paired_statistics.py; echo ---; sed -n 515,550p src/screening/offensive/v3/evidence/paired_statistics.py; echo ---; sed -n 660,730p src/screening/offensive/v3/evidence/paired_statistics.py",
+    "sed -n 1,75p scripts/v3_trial_bootstrap.py; echo ---; sed -n 830,1010p scripts/v3_trial_bootstrap.py",
+    "grep -n \"seal_trial\\|seal-trial\\|sap\" tests/offensive/v3/orchestration/test_trial_bootstrap.py | head -60; echo ---; wc -l tests/offensive/v3/orchestration/test_trial_bootstrap.py; echo ---; ls tests/offensive/v3/ scripts/ | grep -i \"trial_bootstrap\\|test_trial\" ",
+    "sed -n 180,235p scripts/v3_trial_bootstrap.py; echo ---; sed -n 280,360p tests/实际上 2>/dev/null; sed -n 280,360p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n 860,1030p tests/offensive/v3/orchestration/test_trial_bootstrap.py; echo ---; sed -n 1420,1523p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n 1,60p tests/offensive/v3/orchestration/test_trial_bootstrap.py; echo ---; grep -n \"scripts\\|importlib\\|spec_from_file\" tests/offensive/v3/orchestration/test_trial_bootstrap.py | head -30",
+    "grep -rn \"sap_seal_preflight\\|sap_not_evaluable\\|check_sap_compatibility\" . --exclude-dir=.git | head -20; echo ---; grep -n \"def _ok\\|def _fail\\|def main\\|add_parser\\|set_defaults\" scripts/v3_trial_bootstrap.py; sed -n 1180,1255p scripts/v3_trial_bootstrap.py",
+    "sed -n 100,180p scripts/v3_trial_bootstrap.py; echo ---; sed -n 250,310p tests/offensive/v3/orchestration/test_trial_bootstrap.py; echo ---; git log --oneline -5",
+    "grep -rn '\"bootstrap_method\": \"wild\"\\|\"block_rule\": \"monthly\"' tests/ scripts/ src/ | grep -v \".pyc\" | head -40; echo ---; grep -rn \"sap_seal\\|sap.*compat\" tests/ scripts/ docs/ | head -20; echo ---; git status --short",
+    "ls tests/offensive/v3/orchestration/ | head -40; echo ---; grep -rn \"scripts\\.\" pyproject.toml tests/conftest.py | head -20; echo ---; sed -n 1,50p pyproject.toml",
+    "git show --stat 8f76369b | head -30; echo ---; git show --stat 2fbf4c66 | head -30; echo ---; sed -n 1,80p tests/offensive/v3/orchestration/test_v3_trial_preflight.py",
+    "sed -n 1,120p tests/offensive/v3/orchestration/test_v3_trial_session_cli_typed_store_errors.py",
+    "grep -n \"def _trial_params_file\\|def cli_main\\|def _fresh_layout\\|TRIAL_ID =\\|pytest.raises(SystemExit)\" tests/offensive/v3/orchestration/test_trial_bootstrap.py | head -40; echo ---; sed -n 60,140p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n 1,60p scripts/v3_trial_preflight.py; echo ---; grep -n \"^from src\\|sys.path.insert\" scripts/v3_trial_preflight.py scripts/v3_trial_session.py scripts/v3_trial_genesis.py | head -30",
+    "grep -rn \"import scripts\\|from scripts\" tests/ | head -20; echo ---; grep -rn \"swap\\|sys.modules\\|import_module\\|spec_from_file_location\" tests/offensive/v3/orchestration/test_v3_trial_preflight.py tests/offensive/v3/orchestration/test_trial_bootstrap.py | head",
+    "sed -n 1,40p scripts/v3_trial_genesis.py; echo ---; sed -n 1140,1175p scripts/v3_trial_session.py; echo ---; sed -n 30,60p scripts/v3_trial_preflight.py",
+    "grep -rn \"block_rule\" src/ scripts/ docs/ tests/ | grep -v \"\\.pyc\" | head -40; echo ---; grep -rn \"bootstrap_method\" src/ scripts/ docs/ | grep -v \"\\.pyc\" | head -30",
+    "sed -n 1,40p scripts/v3_trial_evidence.py; echo ---; sed -n 370,450p scripts/v3_trial_evidence.py; echo ---; sed -n 140,200p scripts/v3_trial_evidence.py",
+    "grep -rn \"block_rule\" tests/offensive/v3/orchestration/test_trial_bootstrap.py tests/offensive/v3/orchestration/test_v3_trial_evidence.py 2>/dev/null | head; echo ---; ls tests/offensive/v3/orchestration/ | grep evidence; grep -rn \"v3_trial_evidence\" tests/ | head -5",
+    "sed -n 155,180p tests/offensive/v3/orchestration/test_trial_bootstrap.py; echo ---; sed -n 300,330p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n 180,250p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n 960,1015p tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "grep -n \"assert _tree_digest(root) + _tree_digest(identity_dir) == before\" tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "uv run pytest tests/offensive/v3/orchestration/test_sap_seal_preflight.py tests/offensive/v3/orchestration/test_trial_bootstrap.py -q 2>&1 | tail -40",
+    "uv run pytest tests/offensive/v3/orchestration/test_sap_seal_preflight.py -q -x 2>&1 | tail -60",
+    "uv run pytest tests/offensive/v3/orchestration/test_sap_seal_preflight.py -q --basetemp=/tmp/pt3cr3a 2>&1 | tail -30"
+  ],
+  "diff_bytes": 18113
+}

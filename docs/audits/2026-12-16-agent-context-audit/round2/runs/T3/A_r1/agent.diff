@@ -1,0 +1,560 @@
+diff --git a/scripts/sap_seal_preflight.py b/scripts/sap_seal_preflight.py
+new file mode 100644
+index 00000000..c5903b87
+--- /dev/null
++++ b/scripts/sap_seal_preflight.py
+@@ -0,0 +1,181 @@
++#!/usr/bin/env python3
++"""封存前 SAP ↔ 冻结评估器兼容性校验 (P-SAP-GUARD, R313 D4).
++
++官方 trial ``trial-btst-regime-r1`` 的真实 SAP (``block_rule='monthly'``
++无数字、``bootstrap_method='wild'`` 未注册) 在冻结评估器处结构性不可
++评估, 但 ``seal-trial`` 只查字段存在性, 放行了它 — 固定评估日无产出。
++本模块把「封存前用评估器自身判据拒绝这类 SAP」落为一条命令。
++
++单一实现纪律: 判据直接 import 冻结评估器的 ``BOOTSTRAP_METHODS`` /
++``_sap_block_length`` (``src.screening.offensive.v3.evidence.paired_statistics``),
++本模块不复制方法集合或块长正则 — 评估器改口径时校验自动跟随, 复制会
++漂移成第二套真源。
++
++纯函数零写入、零时钟依赖; CLI 默认只打印 JSON。
++
++用法:
++  uv run python scripts/sap_seal_preflight.py --params <trial-params.json>
++  (读取 JSON 的 ``sap`` 段; ok → rc 0, 不兼容 → rc 2, 文件不可读/不可
++  解析 → rc 3)
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import sys
++from collections.abc import Mapping
++from pathlib import Path
++from typing import Any
++
++from src.screening.offensive.v3.evidence.paired_statistics import (
++    BOOTSTRAP_METHODS,
++    PairedStatisticsError,
++    _sap_block_length,
++)
++
++
++def _problem(code: str, detail: str) -> dict[str, str]:
++    return {"code": code, "detail": detail}
++
++
++def check_sap_compatibility(sap: Mapping[str, Any]) -> dict[str, Any]:
++    """用冻结评估器的判据校验一份 SAP。
++
++    返回 ``{"ok", "problems", "method", "block_length"}``:
++
++    * 非 Mapping → ``sap_not_mapping``;
++    * ``bootstrap_method`` 非字符串或未预注册 → ``unregistered_method``;
++    * ``block_rule`` 非字符串, 或评估器解析不出块长 → ``invalid_block_rule``
++      (具体 code 取自 ``PairedStatisticsError.code``);
++    * ``repetitions``/``seed`` 不可转 int、``one_sided_confidence_level``
++      不可转 float → ``sap_numeric_invalid``。
++
++    全部通过时 ``ok=True``、``problems=[]``; 失败时照实列出全部问题,
++    绝不因为某一项失败就跳过其余检查 (r1 形态同时暴露两个错误码)。
++    """
++
++    if not isinstance(sap, Mapping):
++        return {
++            "ok": False,
++            "problems": [
++                _problem(
++                    "sap_not_mapping",
++                    f"SAP must be a mapping, got {type(sap).__name__}",
++                )
++            ],
++            "method": None,
++            "block_length": None,
++        }
++
++    problems: list[dict[str, str]] = []
++
++    raw_method = sap.get("bootstrap_method")
++    method: str | None = raw_method if isinstance(raw_method, str) else None
++    if method is None or method not in BOOTSTRAP_METHODS:
++        problems.append(
++            _problem(
++                "unregistered_method",
++                f"bootstrap_method {raw_method!r} is not pre-registered"
++                f" (registered: {sorted(BOOTSTRAP_METHODS)})",
++            )
++        )
++
++    raw_block_rule = sap.get("block_rule")
++    block_length: int | None = None
++    if not isinstance(raw_block_rule, str):
++        problems.append(
++            _problem(
++                "invalid_block_rule",
++                f"block_rule must be a string, got {type(raw_block_rule).__name__}",
++            )
++        )
++    else:
++        try:
++            block_length = _sap_block_length(raw_block_rule)
++        except PairedStatisticsError as exc:
++            problems.append(_problem(exc.code, str(exc)))
++
++    for key in ("repetitions", "seed"):
++        try:
++            int(sap.get(key))
++        except (TypeError, ValueError):
++            problems.append(
++                _problem(
++                    "sap_numeric_invalid",
++                    f"{key} {sap.get(key)!r} is not an integer",
++                )
++            )
++    try:
++        float(sap.get("one_sided_confidence_level"))
++    except (TypeError, ValueError):
++        problems.append(
++            _problem(
++                "sap_numeric_invalid",
++                "one_sided_confidence_level"
++                f" {sap.get('one_sided_confidence_level')!r} is not a number",
++            )
++        )
++
++    return {
++        "ok": not problems,
++        "problems": problems,
++        "method": method,
++        "block_length": block_length,
++    }
++
++
++def _build_parser() -> argparse.ArgumentParser:
++    parser = argparse.ArgumentParser(
++        description="Check a trial SAP against the frozen evaluator's criteria"
++        " before sealing (P-SAP-GUARD)",
++    )
++    parser.add_argument(
++        "--params",
++        required=True,
++        help="trial params JSON file; its 'sap' section is checked",
++    )
++    return parser
++
++
++def main(argv: list[str] | None = None) -> int:
++    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++    args = _build_parser().parse_args(argv)
++    params_path = Path(args.params)
++    try:
++        text = params_path.read_text(encoding="utf-8")
++    except OSError as exc:
++        print(
++            json.dumps(
++                {
++                    "ok": False,
++                    "code": "params_unreadable",
++                    "message": str(exc),
++                },
++                ensure_ascii=False,
++            )
++        )
++        return 3
++    try:
++        payload = json.loads(text)
++    except ValueError as exc:
++        print(
++            json.dumps(
++                {
++                    "ok": False,
++                    "code": "params_unparsable",
++                    "message": str(exc),
++                },
++                ensure_ascii=False,
++            )
++        )
++        return 3
++
++    sap = payload.get("sap") if isinstance(payload, Mapping) else payload
++    result = check_sap_compatibility(sap)
++    print(json.dumps(result, ensure_ascii=False, default=str))
++    return 0 if result["ok"] else 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/v3_trial_bootstrap.py b/scripts/v3_trial_bootstrap.py
+index 50d253d5..ffc8007d 100644
+--- a/scripts/v3_trial_bootstrap.py
++++ b/scripts/v3_trial_bootstrap.py
+@@ -870,6 +870,23 @@ def _cmd_seal_trial(args: argparse.Namespace) -> int:
+     stage_id = raw_params["stage"].get("stage_id")
+     if not stage_id:
+         raise SystemExit(_fail("params_stage_id_missing", "stage.stage_id"))
++    # P-SAP-GUARD (R313 D4): 封存前用冻结评估器自身的判据校验 SAP — r1 的
++    # block_rule='monthly' (无块长) / bootstrap_method='wild' (未注册) 在
++    # 评估器处结构性不可评估, 此前 seal 只查字段存在性而放行, 终评估日
++    # 无产出。判据经 import 复用单一实现 (复制方法集合/正则会漂移)。
++    # dry-run 与 execute 同拒, 且在任何写副作用之前。
++    from scripts.sap_seal_preflight import check_sap_compatibility
++
++    compatibility = check_sap_compatibility(raw_params["sap"])
++    if not compatibility["ok"]:
++        raise SystemExit(
++            _fail(
++                "sap_not_evaluable",
++                "SAP is structurally un-evaluable by the frozen evaluator;"
++                " sealing it would guarantee a blocked official assessment",
++                problems=compatibility["problems"],
++            )
++        )
+     if not args.execute:
+         return _ok(
+             {
+diff --git a/tests/offensive/v3/orchestration/test_sap_seal_preflight.py b/tests/offensive/v3/orchestration/test_sap_seal_preflight.py
+new file mode 100644
+index 00000000..a2492b10
+--- /dev/null
++++ b/tests/offensive/v3/orchestration/test_sap_seal_preflight.py
+@@ -0,0 +1,210 @@
++"""封存前 SAP ↔ 冻结评估器兼容性校验 (P-SAP-GUARD, R313 D4) — 单元测试.
++
++钉死:
++
++  判据单一实现: 校验模块直接 import 冻结评估器的 ``BOOTSTRAP_METHODS`` /
++    ``_sap_block_length``; 本模块不复制方法集合或块长正则 (复制即第二套
++    真源, 评估器改口径时校验会静默漂移)。
++  r1 形态: block_rule='monthly' (无块长) + bootstrap_method='wild' (未注册)
++    → 恰两个错误码, ``ok=False`` — 这正是 seal-trial 过去放行、导致官方
++    终评估日无产出的形态。
++  边界: 非 mapping / 未注册方法 / 非法块长 / 非法数值 → 对应 code;
++    合法 SAP → ``ok=True`` 且解析出 block_length。
++  CLI: ok→0, 不兼容→2, 文件不可读/不可解析→3。
++"""
++
++from __future__ import annotations
++
++import inspect
++import json
++from pathlib import Path
++
++import pytest
++
++from scripts import sap_seal_preflight as preflight
++from src.screening.offensive.v3.evidence import paired_statistics
++
++
++def _sap(**overrides: object) -> dict:
++    sap = {
++        "one_sided_confidence_level": "0.95",
++        "bootstrap_method": "moving",
++        "repetitions": 10000,
++        "seed": 42,
++        "block_rule": "10/20/40",
++    }
++    sap.update(overrides)
++    return sap
++
++
++def _codes(result: dict) -> list[str]:
++    return [problem["code"] for problem in result["problems"]]
++
++
++class TestSingleImplementation:
++    """判据必须来自冻结评估器自身, 不得在本模块复制。"""
++
++    def test_bootstrap_methods_is_the_evaluator_object(self) -> None:
++        assert preflight.BOOTSTRAP_METHODS is paired_statistics.BOOTSTRAP_METHODS
++
++    def test_sap_block_length_is_the_evaluator_function(self) -> None:
++        assert preflight._sap_block_length is paired_statistics._sap_block_length
++        assert preflight._sap_block_length.__module__.startswith("src.screening")
++
++    def test_module_does_not_copy_criteria_literals(self) -> None:
++        source = inspect.getsource(preflight)
++        for literal in ("stationary", "circular"):
++            assert literal not in source
++        assert "re.findall" not in source
++
++
++class TestCheckSapCompatibility:
++    def test_r1_shape_yields_both_error_codes(self) -> None:
++        result = preflight.check_sap_compatibility(
++            _sap(bootstrap_method="wild", block_rule="monthly")
++        )
++        assert result["ok"] is False
++        assert sorted(_codes(result)) == ["invalid_block_rule", "unregistered_method"]
++        assert result["method"] == "wild"
++        assert result["block_length"] is None
++
++    def test_legal_sap_reports_block_length(self) -> None:
++        result = preflight.check_sap_compatibility(_sap(block_rule="10/20/40"))
++        assert result == {
++            "ok": True,
++            "problems": [],
++            "method": "moving",
++            "block_length": 10,
++        }
++        assert (
++            preflight.check_sap_compatibility(_sap(block_rule="max-40"))["block_length"]
++            == 40
++        )
++
++    @pytest.mark.parametrize("method", sorted(paired_statistics.BOOTSTRAP_METHODS))
++    def test_every_registered_method_is_accepted(self, method: str) -> None:
++        result = preflight.check_sap_compatibility(_sap(bootstrap_method=method))
++        assert result["ok"] is True
++        assert result["method"] == method
++
++    @pytest.mark.parametrize("method", ["wild", "MOVING", "", None, 7])
++    def test_unregistered_or_non_string_method_rejected(self, method: object) -> None:
++        result = preflight.check_sap_compatibility(_sap(bootstrap_method=method))
++        assert result["ok"] is False
++        assert _codes(result) == ["unregistered_method"]
++        if isinstance(method, str):
++            assert result["method"] == method
++        else:
++            assert result["method"] is None
++
++    @pytest.mark.parametrize("rule", ["monthly", "quarterly", "", None, 40])
++    def test_invalid_block_rule_rejected(self, rule: object) -> None:
++        result = preflight.check_sap_compatibility(_sap(block_rule=rule))
++        assert result["ok"] is False
++        assert _codes(result) == ["invalid_block_rule"]
++        assert result["block_length"] is None
++
++    @pytest.mark.parametrize(
++        "overrides",
++        [
++            {"repetitions": "many"},
++            {"repetitions": None},
++            {"seed": "x"},
++            {"seed": None},
++            {"one_sided_confidence_level": "high"},
++            {"one_sided_confidence_level": None},
++        ],
++    )
++    def test_numeric_fields_must_be_convertible(self, overrides: dict) -> None:
++        result = preflight.check_sap_compatibility(_sap(**overrides))
++        assert result["ok"] is False
++        assert _codes(result) == ["sap_numeric_invalid"]
++
++    @pytest.mark.parametrize("sap", [None, [], "sap", 42])
++    def test_non_mapping_rejected(self, sap: object) -> None:
++        result = preflight.check_sap_compatibility(sap)  # type: ignore[arg-type]
++        assert result == {
++            "ok": False,
++            "problems": [
++                {
++                    "code": "sap_not_mapping",
++                    "detail": f"SAP must be a mapping, got {type(sap).__name__}",
++                }
++            ],
++            "method": None,
++            "block_length": None,
++        }
++
++    def test_all_problems_are_reported_not_just_the_first(self) -> None:
++        result = preflight.check_sap_compatibility(
++            _sap(bootstrap_method="wild", block_rule="monthly", seed="x")
++        )
++        assert sorted(_codes(result)) == [
++            "invalid_block_rule",
++            "sap_numeric_invalid",
++            "unregistered_method",
++        ]
++
++    def test_result_is_json_serializable(self) -> None:
++        result = preflight.check_sap_compatibility(
++            _sap(bootstrap_method="wild", block_rule="monthly")
++        )
++        assert json.loads(json.dumps(result))["ok"] is False
++
++
++class TestCli:
++    def _params(self, tmp_path: Path, sap: object) -> Path:
++        path = tmp_path / "trial-params.json"
++        path.write_text(json.dumps({"trial_id": "t", "sap": sap}), encoding="utf-8")
++        return path
++
++    def test_ok_sap_returns_zero(self, tmp_path, capsys) -> None:
++        rc = preflight.main(["--params", str(self._params(tmp_path, _sap()))])
++        payload = json.loads(capsys.readouterr().out)
++        assert rc == 0
++        assert payload["ok"] is True
++        assert payload["block_length"] == 10
++
++    def test_r1_sap_returns_two(self, tmp_path, capsys) -> None:
++        r1_sap = _sap(bootstrap_method="wild", block_rule="monthly")
++        rc = preflight.main(["--params", str(self._params(tmp_path, r1_sap))])
++        payload = json.loads(capsys.readouterr().out)
++        assert rc == 2
++        assert payload["ok"] is False
++        assert sorted(_codes(payload)) == [
++            "invalid_block_rule",
++            "unregistered_method",
++        ]
++
++    def test_missing_sap_section_is_not_ok(self, tmp_path, capsys) -> None:
++        path = tmp_path / "trial-params.json"
++        path.write_text(json.dumps({"trial_id": "t"}), encoding="utf-8")
++        rc = preflight.main(["--params", str(path)])
++        payload = json.loads(capsys.readouterr().out)
++        assert rc == 2
++        assert _codes(payload) == ["sap_not_mapping"]
++
++    def test_unreadable_file_returns_three(self, tmp_path, capsys) -> None:
++        missing = tmp_path / "absent.json"
++        rc = preflight.main(["--params", str(missing)])
++        payload = json.loads(capsys.readouterr().out)
++        assert rc == 3
++        assert payload["ok"] is False
++        assert payload["code"] == "params_unreadable"
++        assert not missing.exists()
++
++    def test_unparsable_file_returns_three(self, tmp_path, capsys) -> None:
++        path = tmp_path / "broken.json"
++        path.write_text("{not json", encoding="utf-8")
++        rc = preflight.main(["--params", str(path)])
++        payload = json.loads(capsys.readouterr().out)
++        assert rc == 3
++        assert payload["ok"] is False
++        assert payload["code"] == "params_unparsable"
++
++    def test_cli_is_pure_read(self, tmp_path) -> None:
++        path = self._params(tmp_path, _sap())
++        before = path.read_bytes()
++        assert preflight.main(["--params", str(path)]) == 0
++        assert path.read_bytes() == before
++        assert sorted(p.name for p in tmp_path.iterdir()) == ["trial-params.json"]
+diff --git a/tests/offensive/v3/orchestration/test_trial_bootstrap.py b/tests/offensive/v3/orchestration/test_trial_bootstrap.py
+index 3f4bdea4..9f797503 100644
+--- a/tests/offensive/v3/orchestration/test_trial_bootstrap.py
++++ b/tests/offensive/v3/orchestration/test_trial_bootstrap.py
+@@ -19,6 +19,7 @@
+ from __future__ import annotations
+ 
+ import hashlib
++import inspect
+ import json
+ import os
+ import sys
+@@ -294,10 +295,13 @@ def _trial_params_file(tmp_path: Path, *, identity_dir: Path) -> Path:
+         },
+         "sap": {
+             "one_sided_confidence_level": "0.95",
+-            "bootstrap_method": "wild",
++            # P-SAP-GUARD: 冻结评估器只注册 moving/stationary/circular 且
++            # 要求 block_rule 带块长; r1 的 wild/monthly 形态由
++            # TestSapSealGate 专项负例覆盖。
++            "bootstrap_method": "moving",
+             "repetitions": 10000,
+             "seed": 42,
+-            "block_rule": "monthly",
++            "block_rule": "10/20/40",
+             "multiplicity_policy": "program-global",
+             "alpha_or_evalue_budget_consumption_id": "budget-r38",
+             "expires_at": (issued_at + timedelta(days=120)).isoformat(),
+@@ -1009,6 +1013,100 @@ class TestSealTrial:
+         assert _tree_digest(root) + _tree_digest(identity_dir) == before
+ 
+ 
++class TestSapSealGate:
++    """P-SAP-GUARD (R313 D4): SAP 必须在封存前经冻结评估器判据校验。
++
++    r1 的真实 SAP (``block_rule='monthly'`` 无块长 / ``bootstrap_method=
++    'wild'`` 未注册) 在冻结评估器处结构性不可评估; 此前 seal-trial 只查
++    字段存在性而放行, 官方终评估日无产出。守卫必须位于 dry-run 返回与
++    任何写副作用之前, dry-run 与 execute 同拒 (错误码 ``sap_not_evaluable``)。
++    """
++
++    def _r1_sap_params(self, tmp_path: Path, *, identity_dir: Path) -> Path:
++        params = _trial_params_file(tmp_path, identity_dir=identity_dir)
++        data = json.loads(params.read_text())
++        data["sap"]["bootstrap_method"] = "wild"
++        data["sap"]["block_rule"] = "monthly"
++        broken = tmp_path / "trial-params-r1-sap.json"
++        broken.write_text(json.dumps(data), encoding="utf-8")
++        return broken
++
++    def _seal_argv(
++        self, identity_dir: Path, root: Path, params: Path, *, execute: bool
++    ) -> list[str]:
++        argv = [
++            "seal-trial",
++            "--identity-dir", str(identity_dir),
++            "--trial-root", str(root),
++            "--trial-id", TRIAL_ID,
++            "--params", str(params),
++            "--now", (GOV_NOW + timedelta(days=2)).isoformat(),
++        ]
++        if execute:
++            argv.append("--execute")
++        return argv
++
++    def _assert_rejected(self, capsys) -> list[str]:
++        payload = json.loads(capsys.readouterr().out)
++        assert payload["ok"] is False
++        assert payload["code"] == "sap_not_evaluable"
++        assert "mode" not in payload  # 拒绝先于 dry-run 计划返回
++        problems = payload["details"]["problems"]
++        return sorted({problem["code"] for problem in problems})
++
++    def test_dry_run_rejects_r1_sap_zero_write(self, tmp_path, capsys) -> None:
++        identity_dir, root = _fresh_layout(tmp_path)
++        params = self._r1_sap_params(tmp_path, identity_dir=identity_dir)
++        before = _tree_digest(root) + _tree_digest(identity_dir)
++        with pytest.raises(SystemExit) as stopped:
++            cli_main(
++                self._seal_argv(identity_dir, root, params, execute=False)
++            )
++        assert stopped.value.code == 2
++        assert self._assert_rejected(capsys) == [
++            "invalid_block_rule",
++            "unregistered_method",
++        ]
++        assert _tree_digest(root) + _tree_digest(identity_dir) == before
++
++    def test_execute_rejects_r1_sap_before_seal(self, tmp_path, capsys) -> None:
++        identity_dir, root = _fresh_layout(tmp_path)
++        params = self._r1_sap_params(tmp_path, identity_dir=identity_dir)
++        before = _tree_digest(root) + _tree_digest(identity_dir)
++        with pytest.raises(SystemExit) as stopped:
++            cli_main(
++                self._seal_argv(identity_dir, root, params, execute=True)
++            )
++        assert stopped.value.code == 2
++        assert self._assert_rejected(capsys) == [
++            "invalid_block_rule",
++            "unregistered_method",
++        ]
++        assert not (root / "archive").exists()  # 封存/签发/归档均未发生
++        assert _tree_digest(root) + _tree_digest(identity_dir) == before
++
++    def test_gate_precedes_dry_run_return_in_source(self) -> None:
++        from scripts.v3_trial_bootstrap import _cmd_seal_trial
++
++        source = inspect.getsource(_cmd_seal_trial)
++        call = source.index('check_sap_compatibility(raw_params["sap"])')
++        guard = source.index('if not compatibility["ok"]:')
++        reject = source.index('"sap_not_evaluable"')
++        dry_run = source.index("if not args.execute:")
++        assert call < guard < reject < dry_run
++
++    def test_compatible_sap_still_reaches_dry_run(self, tmp_path, capsys) -> None:
++        identity_dir, root = _fresh_layout(tmp_path)
++        params = _trial_params_file(tmp_path, identity_dir=identity_dir)
++        rc = cli_main(
++            self._seal_argv(identity_dir, root, params, execute=False)
++        )
++        assert rc == 0
++        payload = json.loads(capsys.readouterr().out)
++        assert payload["ok"] is True
++        assert payload["mode"] == "dry-run"
++
++
+ class TestIdentityV2BackwardCompat:
+     def test_v1_directory_still_loads(self, tmp_path) -> None:
+         """旧 v1 目录 (无治理键) 加载行为不变 — 向后兼容。"""

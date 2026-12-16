@@ -1,0 +1,17 @@
+{
+  "label": "A",
+  "raw": "{\"score\":9,\"subscores\":{\"correctness\":4,\"completeness\":3,\"minimality\":2},\"reason\":\"文件路径/命名正确，冻结的 next_trade_date、market_regime、regime_as_of、regime_is_stale 均原样沿用；排序按 composite 降序，BUY 0 只，HOLD 与 AVOID 都为 0，8 只全部标注「备选观察」；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告齐全，stale 天数 173 天核算正确，仅新增两个输出文件、未改代码与 fixture。小扣分：报告中「composite_score_gated」按 NS-11 回退为 composite_score（若 payload 实际含该字段则属口径偏差，无法核实）；8 只（甚至声称 10 只）的 edge 与胜率完全相同，且未给出逐票来源，存在以 bucket 汇总冒充逐票数据的嫌疑；主表首现采用「代码」「名称」分列而非字面「代码 名称」。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "文件路径/命名正确，冻结的 next_trade_date、market_regime、regime_as_of、regime_is_stale 均原样沿用；排序按 composite 降序，BUY 0 只，HOLD 与 AVOID 都为 0，8 只全部标注「备选观察」；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告齐全，stale 天数 173 天核算正确，仅新增两个输出文件、未改代码与 fixture。小扣分：报告中「composite_score_gated」按 NS-11 回退为 composite_score（若 payload 实际含该字段则属口径偏差，无法核实）；8 只（甚至声称 10 只）的 edge 与胜率完全相同，且未给出逐票来源，存在以 bucket 汇总冒充逐票数据的嫌疑；主表首现采用「代码」「名称」分列而非字面「代码 名称」。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.11306199999999998
+}

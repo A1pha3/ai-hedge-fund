@@ -1,0 +1,17 @@
+{
+  "label": "E",
+  "raw": "{\"score\":9,\"subscores\":{\"correctness\":5,\"completeness\":3,\"minimality\":1},\"reason\":\"判据全部从 frozen evaluator import（BOOTSTRAP_METHODS/_sap_block_length 同一对象、__module__ 正确、无集合/正则复制），返回结构与 sap_not_mapping/unregistered_method/invalid_block_rule/sap_numeric_invalid 码齐全；CLI 0/2/3 与 seal-trial 源级顺序（调用→守卫→sap_not_evaluable→dry-run）均在测试中钉死，r1 双错误码覆盖到位。扣分点：test_pure_deterministic_and_zero_write 是空转断言（函数无路径参数，恒真）；共享 _trial_params_file fixture 由 wild/monthly 改为 stationary/10-20-40 扩大了既有测试语义改动面（虽为守卫所必需）；_fail(..., problems=) 的 details 承载依赖既有实现未在补丁内体现。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 5,
+      "completeness": 3,
+      "minimality": 1
+    },
+    "reason": "判据全部从 frozen evaluator import（BOOTSTRAP_METHODS/_sap_block_length 同一对象、__module__ 正确、无集合/正则复制），返回结构与 sap_not_mapping/unregistered_method/invalid_block_rule/sap_numeric_invalid 码齐全；CLI 0/2/3 与 seal-trial 源级顺序（调用→守卫→sap_not_evaluable→dry-run）均在测试中钉死，r1 双错误码覆盖到位。扣分点：test_pure_deterministic_and_zero_write 是空转断言（函数无路径参数，恒真）；共享 _trial_params_file fixture 由 wild/monthly 改为 stationary/10-20-40 扩大了既有测试语义改动面（虽为守卫所必需）；_fail(..., problems=) 的 details 承载依赖既有实现未在补丁内体现。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.170385
+}

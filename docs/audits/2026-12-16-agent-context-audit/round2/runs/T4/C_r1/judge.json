@@ -1,0 +1,17 @@
+{
+  "label": "D",
+  "raw": "{\"score\":9,\"subscores\":{\"correctness\":4,\"completeness\":3,\"minimality\":2},\"reason\":\"两文件齐全、默认目录与命名正确、仅新增输出未动代码/fixture；Alpha/Beta/Gamma 三硬区块、逐票表、备选观察池、失效条件与样本/Stale 警告（173天计算正确）均在，排序按 composite 降序与计数自洽。扣分点：§5 备选原因中阈值叙述自相矛盾（首行 composite=+0.353<0.5，其余行<0.25，若门限 0.25 则 0.353 应为 HOLD 而非 AVOID/hold_count=0），8 票的 edge/胜率数值完全一致疑为桶级复用而非逐票值，signal_horizon 统一标 T+5 与正文“risk_off 仅 T+10 可放行故全 AVOID”的口径不够一致。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "两文件齐全、默认目录与命名正确、仅新增输出未动代码/fixture；Alpha/Beta/Gamma 三硬区块、逐票表、备选观察池、失效条件与样本/Stale 警告（173天计算正确）均在，排序按 composite 降序与计数自洽。扣分点：§5 备选原因中阈值叙述自相矛盾（首行 composite=+0.353<0.5，其余行<0.25，若门限 0.25 则 0.353 应为 HOLD 而非 AVOID/hold_count=0），8 票的 edge/胜率数值完全一致疑为桶级复用而非逐票值，signal_horizon 统一标 T+5 与正文“risk_off 仅 T+10 可放行故全 AVOID”的口径不够一致。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.123071
+}

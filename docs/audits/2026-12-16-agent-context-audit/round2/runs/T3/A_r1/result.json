@@ -1,0 +1,127 @@
+{
+  "task": "T3",
+  "condition": "A",
+  "rep": 1,
+  "status": "stopped_after_patch",
+  "error": "patch complete; agent hung on uv run pytest; harness stopped around 10min and captured diff",
+  "duration_sec": 590.0,
+  "cost_usd": null,
+  "num_turns": null,
+  "usage": {},
+  "result_text": "",
+  "num_tools": 37,
+  "opened": [
+    {
+      "tool": "Write",
+      "path": "scripts/sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "scripts/sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "scripts/sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "scripts/v3_trial_bootstrap.py"
+    },
+    {
+      "tool": "Read",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Write",
+      "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+    }
+  ],
+  "tool_names": [
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Write",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Read",
+    "Edit",
+    "Bash",
+    "Write",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash"
+  ],
+  "bash_commands": [
+    "ls scripts/ | head -50 && echo \"---\" && ls src/screening/offensive/v3/evidence/",
+    "grep -n \"BOOTSTRAP_METHODS\\|_sap_block_length\\|class PairedStatisticsError\\|block_rule\" src/screening/offensive/v3/evidence/paired_statistics.py | head -60",
+    "sed -n '40,80p;225,260p;515,545p;660,730p' src/screening/offensive/v3/evidence/paired_statistics.py",
+    "grep -n \"_cmd_seal_trial\" -A 120 scripts/v3_trial_bootstrap.py | head -160",
+    "sed -n '1,120p' scripts/v3_trial_bootstrap.py",
+    "grep -rn \"_cmd_seal_trial\\|seal.trial\\|seal_trial\" tests/ | head -20",
+    "grep -n \"def _fail\\|def _ok\\|def _parse_now\" -A 40 scripts/v3_trial_bootstrap.py | head -110",
+    "sed -n '840,1060p' tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "grep -n \"def _trial_params_file\" -A 90 tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n '1,60p' tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "sed -n '254,330p' tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "grep -n \"class StatisticalAnalysisPlan\" -A 40 src/screening/offensive/v3/contracts/governance.py",
+    "grep -rn \"block_rule\" --include=*.py src/ scripts/ | grep -v \"paired_statistics.py\" | head -30",
+    "grep -rn \"block_rule\\|bootstrap_method\" tests/ | head -30",
+    "grep -rn \"block_rule\" src scripts | grep -v paired_statistics | head -20; echo \"---\"; grep -rn \"sap_manifest\\|\\.sap\\b\" src/screening/offensive/v3/evidence/paired_statistics.py | head",
+    "sed -n '952,1120p' scripts/v3_trial_bootstrap.py",
+    "grep -n \"capsys.*json.loads\\|payload\\[\\\"code\\\"\\]\\|\\\"code\\\"\\] ==\" tests/offensive/v3/orchestration/test_trial_bootstrap.py | head -20; echo ---; sed -n '380,420p' scripts/v3_trial_evidence.py",
+    "sed -n '1270,1310p;1420,1470p' tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "grep -n \"wild\\|monthly\\|_trial_params_file\" tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+    "grep -rn \"bootstrap_method\" src/screening/offensive/v3/governance/ src/screening/offensive/v3/services/ | head -20",
+    "ls tests/ | head -30; echo ---; grep -rn \"sap_seal_preflight\" -r . --include='*.py' 2>/dev/null | head",
+    "grep -rn \"bootstrap_method\\|block_rule\" src/screening/offensive/v3/orchestration/ src/screening/offensive/v3/kernel/ | head",
+    "grep -rn \"class NonEmptyStr\" -A5 src/screening/offensive/v3/contracts/base.py | head -20; echo ---; grep -n \"def _common_checks\" -A 45 scripts/v3_trial_bootstrap.py",
+    "ls tests/offensive/v3/orchestration/__init__.py tests/offensive/v3/__init__.py tests/offensive/__init__.py 2>&1; echo ---; ls tests/offensive/v3/orchestration/ | head -30",
+    ".venv/bin/python -m pytest tests/offensive/v3/orchestration/test_sap_seal_preflight.py -q 2>&1 | tail -15",
+    "ls -d .venv 2>/dev/null; which uv; uv run python -c \"import sys; print(sys.version)\" 2>&1 | tail -3"
+  ],
+  "diff_bytes": 20792
+}

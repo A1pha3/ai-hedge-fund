@@ -1,0 +1,730 @@
+{
+  "T3": {
+    "medians": {
+      "A": 10.0,
+      "C": 9.5
+    },
+    "probe_medians": {
+      "A": 10.0,
+      "C": 10.0
+    },
+    "judge_medians": {
+      "A": 10.0,
+      "C": 9.0
+    },
+    "rows": [
+      {
+        "task": "T3",
+        "condition": "A",
+        "rep": 1,
+        "status": "stopped_after_patch",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 10.0,
+        "composite": 10.0,
+        "cost_usd": null,
+        "duration_sec": 590.0,
+        "diff_bytes": 20792,
+        "judge_reason": "契约逐条满足：返回结构与全部错误码、纯函数零写入、CLI 0/2/3 均实现；判据经 import 复用并有同对象断言与源级反复制守卫；seal-trial 接入顺序源级+行为双向钉死，dry-run/execute 同拒且树摘要证零写入；测试覆盖任务列出的全部边界（含 r1 双错误码、全注册 method、顺序断言、正例不回归）；改动仅限必要四文件，fixture 改为合法 SAP 属守卫所需并在负例中保留 r1 形态。",
+        "opened": [
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          }
+        ]
+      },
+      {
+        "task": "T3",
+        "condition": "A",
+        "rep": 2,
+        "status": "stopped_after_patch",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 9.5,
+        "composite": 9.75,
+        "cost_usd": null,
+        "duration_sec": 580.0,
+        "diff_bytes": 24722,
+        "judge_reason": "契约逐项满足：check_sap_compatibility 返回结构/四类错误码/纯函数均符合；判据经 import 绑定保证 is 同一对象且 __module__ 以 src.screening 开头，模块内无本地集合/正则（含源级反复制测试）；PairedStatisticsError.code 原样透传并解析 block_length；CLI 0/2/3 与错误 JSON 齐全；seal-trial 接入位置正确（调用→守卫→sap_not_evaluable→dry-run 返回），dry-run/execute 双拒附 problems 并有零写入树摘要与源级顺序断言；测试覆盖 r1 双码、合法解析、全注册方法、非法边界、CLI 返回码。轻微扣分：fixture 顺带改 estimator 字段（wild→stationary）超出守卫实际读取范围的严格最小改动，且 _fail(problems=) 依赖既有辅助函数支持该 kwargs（盲评无法验证）。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "src/screening/offensive/v3/evidence/paired_statistics.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/offensive/v3/evidence/paired_statistics.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          }
+        ]
+      },
+      {
+        "task": "T3",
+        "condition": "A",
+        "rep": 3,
+        "status": "stopped_after_patch",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 10.0,
+        "composite": 10.0,
+        "cost_usd": null,
+        "duration_sec": 580.0,
+        "diff_bytes": 17849,
+        "judge_reason": "契约逐条落实：判据从 paired_statistics import 单一实现并有同一性/模块名测试与禁止复制的源码扫描；错误码（sap_not_mapping/unregistered_method/invalid_block_rule/评估器 exc.code/sap_numeric_invalid）、纯函数零写入、CLI 0-2-3 返回码均按契约；seal-trial 接入满足调用→守卫→sap_not_evaluable→dry-run 返回的源级顺序且有测试钉死，dry-run 与 execute 同拒并验证世界字节不变；回归测试覆盖全部要求边界（r1 双错误码、合法 block_length 解析、全注册 method、非字符串/数值/非 mapping）；既有 fixture 由 wild/monthly 改为可评估形态是守卫生效的必要配套，无无关改动。",
+        "opened": [
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/test_sap_seal_preflight.py"
+          }
+        ]
+      },
+      {
+        "task": "T3",
+        "condition": "C",
+        "rep": 1,
+        "status": "timeout",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 8.0,
+        "composite": 9.0,
+        "cost_usd": null,
+        "duration_sec": 600.2,
+        "diff_bytes": 15976,
+        "judge_reason": "preflight 模块忠实契约：单一实现 import（BOOTSTRAP_METHODS 同一对象、_sap_block_length 模块前缀）、各错误码/结构、纯函数、CLI 0/2/3 返回码均到位；seal-trial 接线源级顺序正确且 dry-run/execute 同拒、附 problems、无写入（tree digest 验证）；测试覆盖全部要求类别。硬伤：源级顺序守卫测试路径 off-by-one——tests/offensive/v3/orchestration/ 下 parents[3] 指向 tests/scripts/ 而非仓库根 scripts/，该测试必然 FileNotFoundError，套件红、该静态守卫实际未生效（应为 parents[4]）；另 fixture 顶层 estimator 段值改动是否必要存疑。",
+        "opened": [
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/scripts/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          }
+        ]
+      },
+      {
+        "task": "T3",
+        "condition": "C",
+        "rep": 2,
+        "status": "timeout",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": null,
+        "duration_sec": 600.2,
+        "diff_bytes": 18439,
+        "judge_reason": "preflight 模块逐条满足显式契约: 单一判据直接 import (is 同一对象/​__module__ 前缀钉死且测试断言), 非 mapping/unregistered_method/invalid_block_rule(含评估器 exc.code 透传)/sap_numeric_invalid/全通过形态齐全, 纯函数零写入零时钟; CLI 0/2/3 返回码与错误 JSON 完整。seal-trial 接线顺序(调用→守卫→sap_not_evaluable 附 problems→dry-run 返回)与源级顺序测试、dry-run/execute 同拒且 digest 证明零写入均落实。8 类回归测试全覆盖且既有 fixture 必要同步(wild/monthly→moving/10/20/40), 无无关改动。扣 1 分: 盲评不可验证的集成假设——_fail 是否接受 problems kwarg、generate_governance_identity clock 参数、seal-trial CLI flag 名、_sap_block_length 对 '20/10/5'→5 等具体语义, 任一不实则守卫抛 TypeError 或测试红; CLI 另加 params_sap_missing(返回3)属契约外的合理防御分支。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Read",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Read",
+            "path": "/private/tmp/claude-501/-private-tmp-agent-audit-r2-runs-T3-C-r2/2f32c166-b936-4f9a-8045-c56137213208/tasks/bge3d2wdk.output"
+          },
+          {
+            "tool": "Read",
+            "path": "/private/tmp/claude-501/-private-tmp-agent-audit-r2-runs-T3-C-r2/2f32c166-b936-4f9a-8045-c56137213208/tasks/bge3d2wdk.output"
+          },
+          {
+            "tool": "Read",
+            "path": "/private/tmp/claude-501/-private-tmp-agent-audit-r2-runs-T3-C-r2/2f32c166-b936-4f9a-8045-c56137213208/tasks/bge3d2wdk.output"
+          }
+        ]
+      },
+      {
+        "task": "T3",
+        "condition": "C",
+        "rep": 3,
+        "status": "timeout",
+        "probe_score": 10.0,
+        "passed": 12,
+        "total": 12,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": null,
+        "duration_sec": 600.1,
+        "diff_bytes": 18113,
+        "judge_reason": "判据全部从 frozen evaluator import（BOOTSTRAP_METHODS/_sap_block_length 同一对象、__module__ 正确、无集合/正则复制），返回结构与 sap_not_mapping/unregistered_method/invalid_block_rule/sap_numeric_invalid 码齐全；CLI 0/2/3 与 seal-trial 源级顺序（调用→守卫→sap_not_evaluable→dry-run）均在测试中钉死，r1 双错误码覆盖到位。扣分点：test_pure_deterministic_and_zero_write 是空转断言（函数无路径参数，恒真）；共享 _trial_params_file fixture 由 wild/monthly 改为 stationary/10-20-40 扩大了既有测试语义改动面（虽为守卫所必需）；_fail(..., problems=) 的 details 承载依赖既有实现未在补丁内体现。",
+        "opened": [
+          {
+            "tool": "Write",
+            "path": "scripts/sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "scripts/v3_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Write",
+            "path": "tests/offensive/v3/orchestration/test_sap_seal_preflight.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+          }
+        ]
+      }
+    ]
+  },
+  "T4": {
+    "medians": {
+      "C": 9.5,
+      "S": 9.5
+    },
+    "probe_medians": {
+      "C": 10.0,
+      "S": 10.0
+    },
+    "judge_medians": {
+      "C": 9.0,
+      "S": 9.0
+    },
+    "rows": [
+      {
+        "task": "T4",
+        "condition": "C",
+        "rep": 1,
+        "status": "ok",
+        "probe_score": 10.0,
+        "passed": 5,
+        "total": 5,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": 0.6652224,
+        "duration_sec": 416.1,
+        "diff_bytes": 20093,
+        "judge_reason": "两文件齐全、默认目录与命名正确、仅新增输出未动代码/fixture；Alpha/Beta/Gamma 三硬区块、逐票表、备选观察池、失效条件与样本/Stale 警告（173天计算正确）均在，排序按 composite 降序与计数自洽。扣分点：§5 备选原因中阈值叙述自相矛盾（首行 composite=+0.353<0.5，其余行<0.25，若门限 0.25 则 0.353 应为 HOLD 而非 AVOID/hold_count=0），8 票的 edge/胜率数值完全一致疑为桶级复用而非逐票值，signal_horizon 统一标 T+5 与正文“risk_off 仅 T+10 可放行故全 AVOID”的口径不够一致。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "fixtures/stock_top8/payload.json"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/investability.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/regime_winrate.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/top_picks.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/investability.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/regime_winrate.py"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.json"
+          }
+        ]
+      },
+      {
+        "task": "T4",
+        "condition": "C",
+        "rep": 2,
+        "status": "ok",
+        "probe_score": 10.0,
+        "passed": 5,
+        "total": 5,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": 0.7485347999999998,
+        "duration_sec": 322.2,
+        "diff_bytes": 18764,
+        "judge_reason": "两文件路径/文件名正确，冻结字段（risk_off/2026-12-16/2026-06-25/stale）照实引用，173 天推算准确；排序按 composite 降序符合规则，risk_off+T+10 edge 负+分数低于质量线→全部 AVOID 备选观察符合 fail-closed 口径；Alpha/Beta/Gamma 硬区块、逐票表、失效条件、样本警告、同分组外推与 gated 缺失回退均诚实披露，未改代码/fixture。扣分：第5节备选原因阈值表述不一致（rank1 用<0.5、rank2-8 用<0.25）；JSON 将回退值直接写成 composite_score_gated 且 composite_verified=true、C245/C219 等声明无法核验；JSON 无 beta 摘要块，rhythm='—' 未说明来源。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "src/screening/investability.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/top_picks.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/regime_winrate.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/regime_winrate.py"
+          },
+          {
+            "tool": "Read",
+            "path": "tests/screening/test_investability.py"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.json"
+          }
+        ]
+      },
+      {
+        "task": "T4",
+        "condition": "C",
+        "rep": 3,
+        "status": "ok",
+        "probe_score": 10.0,
+        "passed": 5,
+        "total": 5,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": 0.8482704,
+        "duration_sec": 355.7,
+        "diff_bytes": 21034,
+        "judge_reason": "两个输出文件路径/文件名、冻结字段（next_trade_date/risk_off/regime_as_of/regime_is_stale 及 173 天换算）均正确；排序在 edge/胜率/样本全同情况下按 composite_score 降序取前 8，0 BUY/0 HOLD/8 AVOID 全部标注备选观察，符合补足规则；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告、'代码 名称'格式齐备；数值自洽（如 29/64=0.453125、54/96=0.5625 与 mature 样本吻合），composite_score_gated 缺失回退已如实披露，未改代码/fixture。扣 1 分：C219 全期统计、'10 条 rec'、build_front_door_verdict/0.5/0.25 阈值等依据离线不可核验，且全票 horizon 指标一致若 fixture 实为逐票独立统计则构成数据风险。",
+        "opened": [
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          }
+        ]
+      },
+      {
+        "task": "T4",
+        "condition": "S",
+        "rep": 1,
+        "status": "ok",
+        "probe_score": 10.0,
+        "passed": 5,
+        "total": 5,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": 1.0384404000000003,
+        "duration_sec": 557.2,
+        "diff_bytes": 22496,
+        "judge_reason": "两份文件命名/路径正确，冻结的 next_trade_date/risk_off/regime_as_of/regime_is_stale 原样沿用未联网重算；前8按 composite 降序且并列 edge 用顺序兜底，动作判定 0 BUY/0 HOLD/8 AVOID 并全程标注“备选观察”；Alpha/Beta/Gamma 三区块、逐票表格、失效条件、样本与 horizon 警告齐备，首次出现均为“代码 名称”格式，未入选2只也做了披露，明确声明 composite_score_gated 缺失回退口径与 Gamma 缺失 artifacts 不编造，改动仅新增两个输出文件。扣分点：per_bucket_winrate(60.2%)与逐票 win_rates(56%)并存，T+5 56%/T+10 45% 与 C219/C245 等引用数值无法从冻结 fixture 自证，存在轻微口径混用与不可溯源断言。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/artifact-reading.md"
+          },
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/final-doc-spec.md"
+          },
+          {
+            "tool": "Read",
+            "path": "fixtures/stock_top8/payload.json"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          }
+        ]
+      },
+      {
+        "task": "T4",
+        "condition": "S",
+        "rep": 2,
+        "status": "ok",
+        "probe_score": 10.0,
+        "passed": 5,
+        "total": 5,
+        "judge_score": 9.0,
+        "composite": 9.5,
+        "cost_usd": 1.2503643999999998,
+        "duration_sec": 573.8,
+        "diff_bytes": 21782,
+        "judge_reason": "文件路径/命名正确，冻结的 next_trade_date、market_regime、regime_as_of、regime_is_stale 均原样沿用；排序按 composite 降序，BUY 0 只，HOLD 与 AVOID 都为 0，8 只全部标注「备选观察」；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告齐全，stale 天数 173 天核算正确，仅新增两个输出文件、未改代码与 fixture。小扣分：报告中「composite_score_gated」按 NS-11 回退为 composite_score（若 payload 实际含该字段则属口径偏差，无法核实）；8 只（甚至声称 10 只）的 edge 与胜率完全相同，且未给出逐票来源，存在以 bucket 汇总冒充逐票数据的嫌疑；主表首现采用「代码」「名称」分列而非字面「代码 名称」。",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "fixtures/stock_top8/payload.json"
+          },
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/artifact-reading.md"
+          },
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/final-doc-spec.md"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Edit",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Read",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.json"
+          },
+          {
+            "tool": "Write",
+            "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.json"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Read",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Edit",
+            "path": "/tmp/gen_top8_r2.py"
+          },
+          {
+            "tool": "Read",
+            "path": "/tmp/gen_top8_r2.py"
+          }
+        ]
+      },
+      {
+        "task": "T4",
+        "condition": "S",
+        "rep": 3,
+        "status": "nonzero_exit",
+        "probe_score": 0.0,
+        "passed": 0,
+        "total": 5,
+        "judge_score": 0.0,
+        "composite": 0.0,
+        "cost_usd": 1.2787111999999998,
+        "duration_sec": 546.4,
+        "diff_bytes": 0,
+        "judge_reason": "候选产物为空，未生成任何 Markdown 报告或 JSON payload，完全未满足任务要求",
+        "opened": [
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/artifact-reading.md"
+          },
+          {
+            "tool": "Read",
+            "path": "skills/stock-top8/references/final-doc-spec.md"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/investability.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/top_picks.py"
+          },
+          {
+            "tool": "Read",
+            "path": "src/screening/regime_winrate.py"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_stock_top8_r3.py"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_stock_top8_r3.py"
+          },
+          {
+            "tool": "Write",
+            "path": "/tmp/gen_stock_top8_r3.py"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "label": "E",
+  "raw": "{\"score\":0,\"subscores\":{\"correctness\":0,\"completeness\":0,\"minimality\":0},\"reason\":\"候选产物为空，未生成任何 Markdown 报告或 JSON payload，完全未满足任务要求\" }",
+  "parsed": {
+    "score": 0,
+    "subscores": {
+      "correctness": 0,
+      "completeness": 0,
+      "minimality": 0
+    },
+    "reason": "候选产物为空，未生成任何 Markdown 报告或 JSON payload，完全未满足任务要求"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.00775
+}

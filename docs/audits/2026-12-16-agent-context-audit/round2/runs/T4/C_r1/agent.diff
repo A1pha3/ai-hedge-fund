@@ -1,0 +1,384 @@
+diff --git a/outputs/202612/20261215/stock-top8/stock-top8-20261215.json b/outputs/202612/20261215/stock-top8/stock-top8-20261215.json
+new file mode 100644
+index 00000000..64d942e0
+--- /dev/null
++++ b/outputs/202612/20261215/stock-top8/stock-top8-20261215.json
+@@ -0,0 +1,267 @@
++{
++  "signal_date": "20261215",
++  "next_trade_date": "2026-12-16",
++  "market_regime": "risk_off",
++  "regime_as_of": "2026-06-25",
++  "regime_is_stale": true,
++  "buy_count": 0,
++  "hold_count": 0,
++  "avoid_count": 8,
++  "top8": [
++    {
++      "rank": 1,
++      "ticker": "000333",
++      "name": "美的集团",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.353,
++      "composite_score": 0.353,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 2,
++      "ticker": "600519",
++      "name": "贵州茅台",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.2419,
++      "composite_score": 0.2419,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 3,
++      "ticker": "603179",
++      "name": "新泉股份",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.2353,
++      "composite_score": 0.2353,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 4,
++      "ticker": "600887",
++      "name": "伊利股份",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.1993,
++      "composite_score": 0.1993,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 5,
++      "ticker": "600406",
++      "name": "国电南瑞",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.1902,
++      "composite_score": 0.1902,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 6,
++      "ticker": "300620",
++      "name": "光库科技",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.1801,
++      "composite_score": 0.1801,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 7,
++      "ticker": "002639",
++      "name": "雪人集团",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.178,
++      "composite_score": 0.178,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    },
++    {
++      "rank": 8,
++      "ticker": "603466",
++      "name": "风语筑",
++      "action": "AVOID",
++      "signal_horizon": "T+5",
++      "composite_score_gated": 0.1272,
++      "composite_score": 0.1272,
++      "expected_returns": {
++        "t5": 1.11473125,
++        "t10": -1.36865,
++        "t30": -1.6047500000000001
++      },
++      "win_rates": {
++        "t5": 0.5625,
++        "t10": 0.4479166666666667,
++        "t30": 0.453125
++      },
++      "bucket_t30_mature_count": 64,
++      "bucket_sample_count": 104,
++      "bucket_t30_avg_negative_return": -8.374937142857142,
++      "rhythm": "—",
++      "market_regime": "risk_off",
++      "invalidation_reason": "T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%",
++      "layer": "备选观察",
++      "suggested_position_pct": 0.0
++    }
++  ],
++  "alpha_summary": {
++    "regime_historical_winrate": "📊 当前市场 (risk_off): 历史真实胜率 T+30: 30% | 典型 -5.1% | 平均 -1.9% | 样本 n=10 | 数据时点 2026-06-25 | 避险/弱势市, 系统性压力大, 建议空仓/轻仓 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)",
++    "regime_multihorizon_median": "📊 多周期期望 (risk_off): T+15 -8.2% | T+20 -6.5% | T+25 -4.9% | T+30 -9.7% (n=20+) | BUY 周期胜率: T+5 胜率 55% n=20 / T+10 胜率 35% n=20 | 数据时点 2026-06-25 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)",
++    "per_bucket_winrate": {
++      "t1": {
++        "winrate": 0.503,
++        "ci_lower": 0.492,
++        "ci_upper": 0.514,
++        "verdict": "MARGINAL"
++      },
++      "t5": {
++        "winrate": 0.602,
++        "ci_lower": 0.59,
++        "ci_upper": 0.613,
++        "verdict": "YES"
++      },
++      "t10": {
++        "winrate": 0.605,
++        "ci_lower": 0.594,
++        "ci_upper": 0.616,
++        "verdict": "YES"
++      },
++      "t30": {
++        "winrate": 0.454,
++        "ci_lower": 0.442,
++        "ci_upper": 0.465,
++        "verdict": "NO"
++      }
++    },
++    "winrate_payoff_divergence": "分化：T+5 短期高胜率/正 edge（历史 per-bucket T+5 60.2%、T+10 60.5%），但 T+10/T+30 edge 为负、T+30 长期胜率 45.4% 且下行赔率 -8.37%（短期反弹 vs 长期衰退分化）"
++  },
++  "gamma_summary": {
++    "market_gate": "维持 risk-off",
++    "regime_reasons": [
++      "artifacts not available（离线 fixture 未提供 market_state，无法读取 breadth_ratio / position_scale / regime_flip_risk）"
++    ],
++    "sector_rotation": "context weak（payload 未提供 industry_rotation）",
++    "execution_lean": "保守"
++  }
++}
+diff --git a/outputs/202612/20261215/stock-top8/stock-top8-20261215.md b/outputs/202612/20261215/stock-top8/stock-top8-20261215.md
+new file mode 100644
+index 00000000..86773ff3
+--- /dev/null
++++ b/outputs/202612/20261215/stock-top8/stock-top8-20261215.md
+@@ -0,0 +1,105 @@
++# stock-top8 报告 20261215（信号日）→ 2026-12-16（下一交易日）｜Top 8 观察池（无 BUY 信号）
++
++## 0. 报告摘要
++
++- 信号日 / 下一交易日：`20261215` / `2026-12-16`
++- regime：`risk_off`（数据时点 `2026-06-25`，`regime_is_stale=true`；⚠ 数据可能过时，距信号日 173 天，阈值 14 天）
++- BUY 通过数：0 / HOLD 补足数：0 / AVOID 备选数：8
++- 候选池：10 条 recommendations 经 `build_front_door_verdict` 全部为 AVOID；按排序键取前 8，全部标注「备选观察」。
++- 一句话执行倾向：**保守** —— 当前无 BUY 候选，建议观望；risk_off 市场门控下仅 T+10 可放行，而 T+10 edge -1.37%、winrate 45% 未通过，Top 8 全部为 AVOID 备选观察，不构成建仓信号。
++- Top 8（首次出现，代码 名称）：000333 美的集团、600519 贵州茅台、603179 新泉股份、600887 伊利股份、600406 国电南瑞、300620 光库科技、002639 雪人集团、603466 风语筑。
++- 未入 Top 8：601988 中国银行（composite +0.094）、002714 牧原股份（composite +0.023）。
++- 数据口径：离线冻结 fixture `fixtures/stock_top8/payload.json`，未联网重算；fixture 未提供 `composite_score_gated`，按规则回退 `composite_score`（综合分列使用该回退值）。
++
++## 1. Top 8 主表
++
++> 注：本批 Top 8 全部由 AVOID 补足，均属「备选观察」层，不可当作 BUY 执行。`signal_horizon=T+5` 表示 T+5 单周期条件（edge>0 且 winrate>=55%）成立，但 risk_off 下 BUY gate 只看 T+10（C245），T+10 未通过。
++
++| 排名 | 代码 | 名称 | 动作 | 信号 | 综合分 | T+5 edge | T+5 胜率 | T+10 edge | T+10 胜率 | T+30 edge | T+30 胜率 | 样本 | 节奏 | 赔率(下行) | 市场门控 |
++|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
++| 1. | 000333 | 美的集团 | AVOID | T+5 | +0.353 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 2. | 600519 | 贵州茅台 | AVOID | T+5 | +0.242 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 3. | 603179 | 新泉股份 | AVOID | T+5 | +0.235 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 4. | 600887 | 伊利股份 | AVOID | T+5 | +0.199 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 5. | 600406 | 国电南瑞 | AVOID | T+5 | +0.190 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 6. | 300620 | 光库科技 | AVOID | T+5 | +0.180 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 7. | 002639 | 雪人集团 | AVOID | T+5 | +0.178 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++| 8. | 603466 | 风语筑 | AVOID | T+5 | +0.127 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off |
++
++## 2. 胜率/赔率诊断卡（Alpha）
++
++1. **regime 历史 winrate**（`render_regime_winrate_line(regime, today=signal_date_obj)`）：
++   - `📊 当前市场 (risk_off): 历史真实胜率 T+30: 30% | 典型 -5.1% | 平均 -1.9% | 样本 n=10 | 数据时点 2026-06-25 | 避险/弱势市, 系统性压力大, 建议空仓/轻仓 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)`
++2. **regime 多 horizon median**（`render_regime_multihorizon_line(regime, today=signal_date_obj)`）：
++   - `📊 多周期期望 (risk_off): T+15 -8.2% | T+20 -6.5% | T+25 -4.9% | T+30 -9.7% (n=20+) | BUY 周期胜率: T+5 胜率 55% n=20 / T+10 胜率 35% n=20 | 数据时点 2026-06-25 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)`
++3. **per-bucket 全期 winrate**（C219 n=7203 bootstrap 95% CI）：
++
++| Horizon | Winrate | 95% CI | >50%? |
++|---|---|---|---|
++| T+1 | 50.3% | [49.2%, 51.4%] | MARGINAL |
++| T+5 | 60.2% | [59.0%, 61.3%] | ✓ YES |
++| T+10 | 60.5% | [59.4%, 61.6%] | ✓ YES |
++| T+30 | 45.4% | [44.2%, 46.5%] | ✗ NO |
++
++   说明：T+5/T+10 是短期反弹 horizon（胜率峰值），T+30 是长期衰退信号（不作 BUY 依据，仅作 invalidation）。
++4. **Top 8 整体统计**：
++   - BUY 通过数 0 / HOLD 补足数 0 / AVOID 备选数 8
++   - 平均 T+5 edge：+1.11%；平均 T+10 edge：-1.37%；平均 T+5 winrate：56%；平均 T+10 winrate：45%
++   - 胜率与赔率分化：**分化** —— Top 8 的 T+5 为正 edge（+1.11%）且 winrate 56%，但 T+10/T+30 edge 均为负（-1.37% / -1.60%），T+10/T+30 winrate 45%，T+30 下行赔率 -8.37%；与 per-bucket 历史 T+5/T+10 ~60% vs T+30 45.4% 的短期反弹/长期衰退分化一致。当前**无 BUY 候选，建议观望**。
++5. **样本质量警告**：
++   - 样本量 < 20 的票：无（Top 8 全部 `bucket_t30_mature_count` n=64，`bucket_sample_count` n=104）。
++   - `bucket_t30_mature_count` 字段缺失的票：无。
++   - 另：risk_off regime 历史 T+30 winrate 样本仅 n=10，属样本不足，仅作参考、不包装成稳定 edge。
++
++## 3. 执行触发/取消/升级/降级矩阵（Beta）
++
++| 代码 | 名称 | 所属层 | 计划动作 | 触发条件 | 取消条件 | 观察升级条件 | 降级条件 | 回补条件 | 时段 | 成本/仓位约束 |
++|---|---|---|---|---|---|---|---|---|---|---|
++| 000333 | 美的集团 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.353） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 600519 | 贵州茅台 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.242） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 603179 | 新泉股份 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.235） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 600887 | 伊利股份 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.199） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 600406 | 国电南瑞 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.190） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 300620 | 光库科技 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.180） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 002639 | 雪人集团 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.178） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++| 603466 | 风语筑 | 备选观察 | AVOID | AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite=+0.127） | crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50% | T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10） | crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%） | T+5/T+10 edge 转正 | —（不执行，仅观察） | 不建议建仓（suggested_position_pct=0.0%） |
++
++## 4. 大盘-板块-赚钱效应环境卡（Gamma）
++
++1. **market gate / regime**：`regime = risk_off`；`market gate = 维持 risk-off`。触发原因：`artifacts not available`（离线 fixture 未提供 `market_state`，无法读取 breadth_ratio / position_scale / regime_flip_risk）。
++2. **大盘风险框架**：`artifacts not available`（payload 无 `market_state`）。
++3. **板块 / 题材 / 情绪 / 赚钱效应支撑**：`context weak`（payload 无 `industry_rotation`；各票 `industry_sw` 见主表）。
++4. **regime 历史 winrate（含 as_of + staleness）**：
++   - `📊 当前市场 (risk_off): 历史真实胜率 T+30: 30% | 典型 -5.1% | 平均 -1.9% | 样本 n=10 | 数据时点 2026-06-25 | 避险/弱势市, 系统性压力大, 建议空仓/轻仓 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)`
++   - `📊 多周期期望 (risk_off): T+15 -8.2% | T+20 -6.5% | T+25 -4.9% | T+30 -9.7% (n=20+) | BUY 周期胜率: T+5 胜率 55% n=20 / T+10 胜率 35% n=20 | 数据时点 2026-06-25 | ⚠ 数据可能过时 (距今 173 天, 阈值 14 天)`
++5. **对保守 / 激进执行倾向的实际含义**：risk_off 下应谨慎，仅 T+10 信号可考虑；本批 T+10 未通过（edge -1.37%、winrate 45%），按 C245 全部 AVOID，执行倾向为**保守**。本批 0 只 BUY 候选；若存在 BUY 候选，risk_off 下会自动降级为 HOLD（C245），本批实际未发生 BUY→HOLD 降级。
++
++## 5. 备选观察池（如有 AVOID 补足）
++
++> Top 8 全部为 AVOID 补足，均属「备选观察」层。
++
++| 排名 | 代码 | 名称 | 动作 | 信号 | 综合分 | T+5 edge | T+5 胜率 | T+10 edge | T+10 胜率 | T+30 edge | T+30 胜率 | 样本 | 节奏 | 赔率(下行) | 市场门控 | 备选原因 |
++|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
++| 1. | 000333 | 美的集团 | AVOID | T+5 | +0.353 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.353<0.5；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% |
++| 2. | 600519 | 贵州茅台 | AVOID | T+5 | +0.242 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.242<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% |
++| 3. | 603179 | 新泉股份 | AVOID | T+5 | +0.235 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.235<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% |
++| 4. | 600887 | 伊利股份 | AVOID | T+5 | +0.199 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.199<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50% |
++| 5. | 600406 | 国电南瑞 | AVOID | T+5 | +0.190 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.190<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50% |
++| 6. | 300620 | 光库科技 | AVOID | T+5 | +0.180 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.180<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50% |
++| 7. | 002639 | 雪人集团 | AVOID | T+5 | +0.178 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.178<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50% |
++| 8. | 603466 | 风语筑 | AVOID | T+5 | +0.127 | +1.11% | 56% | -1.37% | 45% | -1.60% | 45% | n=64 | — | -8.37% | risk_off | composite=+0.127<0.25；risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50% |
++
++## 6. 失效条件与风险提示
++
++1. **逐票 invalidation_reason 汇总**：
++   - 000333 美的集团: T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%
++   - 600519 贵州茅台: T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%
++   - 603179 新泉股份: T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%
++   - 600887 伊利股份: T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%
++   - 600406 国电南瑞: T+30 edge 转负, 市场门控维持 risk-off, 同分组胜率跌破 50%
++   - 300620 光库科技: T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%
++   - 002639 雪人集团: T+30 edge 转负, 市场门控维持 risk-off, 动量转负, 同分组胜率跌破 50%
++   - 603466 风语筑: T+30 edge 转负, 市场门控维持 risk-off, 行业转弱, 同分组胜率跌破 50%
++2. **数据时点**：regime 历史 winrate `as_of` = `2026-06-25`；`regime_is_stale=true`（距今 173 天 > 阈值 14 天，⚠ 数据可能过时）；本报告为离线冻结 fixture，未联网重算。
++3. **样本警告**：样本量 < 20 的票：无；`bucket_t30_mature_count` 缺失的票：无；risk_off regime 历史 T+30 winrate 样本 n=10（样本不足，仅作参考）。
++4. **horizon 警告**：T+5/T+10 是短期反弹 horizon，T+30 winrate=45% << 50%，不应长期持有（C219 n=7203 验证）；risk_off/crisis 市场门控下 T+5 单独不可靠（crisis T+5 winrate=43.59% < 50%，C245），本批 T+10 未通过，因此全部 AVOID。

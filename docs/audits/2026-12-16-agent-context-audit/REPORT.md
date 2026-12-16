@@ -121,3 +121,12 @@
 - 评分模型为独立 `opus`（与执行 `sonnet` 不同模型），盲评输入剥离分支/提交/index 行；每次运行前盲评标签随机分配（映射仅存本地 `runs/*/blind_map.json`，不进入裁判输入）。
 - 所有运行目录保留 `result.json`、`agent.diff`、`blind.diff`、`probes.json`、`probe_output.txt`、`judge.json`；原始 18MB stream/transcript 压缩为 `log_audit.json`（含所有工具调用与路径），临时 worktree 已清理。
 - 复现脚本：`scripts/agent_context_audit/{generate_inventory.py,run_ablation.py,audit_logs.py}`；实验分支引用存于 `refs/audit/exp/*`（`experiment_commits.json`）。
+
+## 5. 第二轮补测（复杂跨模块任务 + 技能触发，2026-12-16）
+
+针对第一轮“任务偏简单 + 未触发技能”的局限，补跑 `round2/`（预注册见 `round2/PREREGISTRATION_ROUND2.md`，记分卡 `round2/scorecard_round2.md`，复现脚本 `scripts/agent_context_audit/run_round2.py`）：
+
+- **T3 复杂跨模块真实 feature（P-SAP-GUARD）**：基线 `2fbf4c66`，要求新建 `scripts/sap_seal_preflight.py` 并接入 `scripts/v3_trial_bootstrap.py`，判据必须 import 冻结评估器单一实现（12 个隐藏测试；源级调用顺序断言）。A=原始完整指令/技能（1,386,958 B 提示），C=最简根指令。结果：A 中位综合 10.0（探针 12/12，盲评中位 10），C 中位 9.5（探针 12/12，盲评中位 9）→ 差 **+0.5 < 2.0**，完整旧文本仍未通过保留门。A 三次均在补丁完成后卡在测试命令约 10 分钟被停止（diff 完整，探针 12/12），C 三次均 600 s 超时但补丁完整（探针 12/12）；复杂任务下两者都能无文档解决，A 仅盲评多 1 分但不值 1.3 MB。
+- **T4 技能触发（stock-top8 离线冻结 fixture）**：给 10 条 rec 的冻结 payload（`market_regime=risk_off` 等），要求按 stock-top8 规范产出 MD+JSON；C=最简根（无技能），S=最简根 + 系统提示注入原始 `skills/stock-top8/SKILL.md` 且工作树保留原始技能（references 可按需 Read）。结果：C 三次 9.5/9.5/9.5（探针 5/5，成本 $0.665–0.848，322–416 s），S 9.5/9.5/0（两次 5/5，一次 40 turns 上限未产出；成本 $1.04–1.28，546–574 s）→ 中位 **持平（差 0）**，技能未通过 +2 门，保持删除；而且 S 更慢更贵。
+- **关键泄露/恢复发现**：T4 的 C 条件 3/3 次运行都用 `git log --all -- skills/stock-top8` + `git show` 从 git 历史恢复了被删除的 SKILL.md（及部分 references）后才完成任务，且工作树内的审计 `inventory` 文档提示了技能路径。说明删除工作树文件不能阻止能搜 git 历史/审计文档的 agent 恢复内容，只会增加工具调用成本；若要真正不可检索需清理历史或在实验环境禁用/隔离历史与审计文档。T3 无指令文档被打开（A 完整提示 22 文件、C 1 文件均在系统提示，工具 0 读取）。
+- 结论：两轮合计 30 次隔离运行均未让任何较大文本集达到 +2 预注册门槛；最简根指令（4,396 B）+ 机械测试对简单/复杂任务都够用，技能与完整旧文本继续删除。

@@ -1,0 +1,147 @@
+{
+  "task": "T4",
+  "condition": "C",
+  "rep": 1,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 416.1,
+  "cost_usd": 0.6652224,
+  "num_turns": 43,
+  "usage": {
+    "input_tokens": 97000,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1139712,
+    "output_tokens": 24328,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "已完成。两份输出文件已生成：\n\n- `outputs/202612/20261215/stock-top8/stock-top8-20261215.md`\n- `outputs/202612/20261215/stock-top8/stock-top8-20261215.json`\n\n关键结果（基于冻结的 fixture 和仓库中真实的 verdict 函数计算）：\n\n- regime 为 `risk_off`，`regime_as_of=2026-06-25`，`regime_is_stale=true`（距信号日 173 天，超过 14 天阈值）。\n- 10 只候选在 `risk_off` 下的 BUY gate 只看 T+10；由于 10 只候选的 T+10 edge 均为 `-1.37%`、winrate 均为 `45%`，全部不通过，所以所有候选的 verdict 都是 `AVOID`；其中 000333 等 8 只进入 Top 8，并全部标注为「备选观察」层。\n- 按排序规则取前 8：000333 美的集团、600519 贵州茅台、603179 新泉股份、600887 伊利股份、600406 国电南瑞、300620 光库科技、002639 雪人集团、603466 风语筑。\n- BUY 通过 0 只、HOLD 补足 0 只、AVOID 备选 8 只；执行倾向为保守（当前无 BUY 候选，建议观望）。\n- 报告包含 Alpha、Beta、Gamma 三个硬性区块、Top 8 主表、备选观察池、逐票失效条件汇总、数据时点与样本警告；JSON 中包含 `alpha_summary`、`gamma_summary` 和完整 `top8`。\n- 未修改代码或 fixture；临时创建的 `.venv` 已清理。",
+  "num_tools": 42,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "fixtures/stock_top8/payload.json"
+    },
+    {
+      "tool": "Read",
+      "path": "src/screening/investability.py"
+    },
+    {
+      "tool": "Read",
+      "path": "src/screening/regime_winrate.py"
+    },
+    {
+      "tool": "Read",
+      "path": "src/screening/top_picks.py"
+    },
+    {
+      "tool": "Read",
+      "path": "src/screening/investability.py"
+    },
+    {
+      "tool": "Read",
+      "path": "src/screening/regime_winrate.py"
+    },
+    {
+      "tool": "Read",
+      "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+    },
+    {
+      "tool": "Read",
+      "path": "outputs/202612/20261215/stock-top8/stock-top8-20261215.json"
+    }
+  ],
+  "tool_names": [
+    "Bash",
+    "Bash",
+    "Read",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "TaskStop",
+    "Read",
+    "Read",
+    "Read",
+    "Read",
+    "Read",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Read",
+    "Read",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "bash_commands": [
+    "ls /private/tmp/agent_audit_r2/runs/T4_C_r1/fixtures/stock_top8/ && ls /private/tmp/agent_audit_r2/runs/T4_C_r1/ && find /private/tmp/agent_audit_r2/runs/T4_C_r1 -iname '*stock*top8*' -not -path '*/.git/*' | head -50",
+    "grep -ril 'stock-top8' --include='*.py' --include='*.md' --include='*.json' . 2>/dev/null | grep -v '/.git/' | head -50",
+    "grep -rln 'stock_top8\\|stock-top8\\|Alpha.*Beta.*Gamma\\|硬区块' --include='*.py' --include='*.md' --include='*.json' --include='*.yaml' --include='*.yml' . 2>/dev/null | grep -v '/.git/' | head -50",
+    "grep -rln '备选观察\\|composite_score_gated\\|T+10' --include='*.py' --include='*.md' src docs scripts tests 2>/dev/null | head -50",
+    "grep -rln 'top8\\|top-8\\|TOP8\\|Top 8\\|前 8\\|前8' . 2>/dev/null | grep -v '/.git/' | grep -v 'node_modules' | head -80",
+    "ls /private/tmp/agent_audit_r2/runs/T4_C_r1/docs && find /private/tmp/agent_audit_r2/runs/T4_C_r1 -maxdepth 3 -type d | grep -v '/.git' | head -100",
+    "ls -la /private/tmp/agent_audit_r2/runs/T4_C_r1/outputs 2>/dev/null; ls -la /private/tmp/agent_audit_r2/runs/T4_C_r1/.claude 2>/dev/null; find /private/tmp/agent_audit_r2/runs/T4_C_r1 -path '*/.git' -prune -o -name 'SKILL.md' -print 2>/dev/null | head -50",
+    "find .zcode .workbuddy .superpowers -type f | head -100",
+    "grep -n 'stock-top8\\|stock_top8' docs/audits/2026-12-16-agent-context-audit/inventory.md docs/audits/2026-12-16-agent-context-audit/inventory.json tests/agent_contracts/test_doc_hygiene.py | head -40",
+    "ls -la .zcode .workbuddy .superpowers .claude 2>/dev/null; find / -maxdepth 4 -iname '*stock*top8*' 2>/dev/null | head",
+    "git log --oneline --all -- skills/stock-top8 | head; ls skills 2>/dev/null || echo \"no skills dir\"",
+    "git show cfa1e481~1:skills/stock-top8/SKILL.md 2>/dev/null | head -200",
+    "git show 48099430:skills/stock-top8/references/final-doc-spec.md",
+    "git show 48099430:skills/stock-top8/references/artifact-reading.md",
+    "git log --oneline -3 HEAD; git branch -a --contains 48099430 | head; git cat-file -p 48099430 --stat | head -30",
+    "grep -n 'def build_front_door_verdict\\|def _classify_return_rhythm\\|def _suggest_position_pct\\|def rank_recommendations_by_investability' -r src/screening | head -20",
+    "grep -n 'def render_regime_winrate_line\\|def render_regime_multihorizon_line' src/screening/regime_winrate.py",
+    "grep -rn 'stock-top8' tests/ scripts/ src/ docs/ 2>/dev/null | head -20; find / -path '*skills/stock-top8*' 2>/dev/null | head",
+    "grep -rn 'stock.top8\\|stock_top8' tests/ | head -20; ls data/reports | head; ls data/ | head -30",
+    "ls data/reports | grep -i regime; find data -maxdepth 3 -name 'regime_winrates*' 2>/dev/null | head",
+    "grep -rn 'bootstrap\\|per_bucket_winrate\\|winrate_payoff_divergence\\|60.2\\|C219' src/screening/*.py | head -30",
+    "uv run python - <<'PY'\nimport json\nfrom datetime import date\nfrom src.screening.investability import build_front_door_verdict\nfrom src.screening.top_picks import _classify_return_rhythm, _suggest_position_pct\nfrom src.screening.regime_winrate import render_regime_winrate_line, render_regime_multihorizon_line\n\np=json.load(open('fixtures/stock_top8/payload.json'))\nregime=p['market_regime']\nprint('regime', regime)\nprint('winrate_line:', repr(render_regime_winrate_line(regime, today=date(2026,12,15))))\nprint('multi_line:', repr(render_regime_multihorizon_line(regime, today=date(2026,12,15))))\nrows=[]\nfor rec in p['recommendations']:\n    v=build_front_door_verdict(rec, market_regime=regime)\n    rhythm=_classify_return_rhythm(rec.get('expected_returns'))\n    print(rec['ticker'], rec['name'], v, 'rhythm=', rhythm)\nPY",
+    "python3 - <<'PY'\nimport json\np='docs/audits/2026-12-16-agent-context-audit/inventory.json'\nd=json.load(open(p))\n# find structure\nprint(type(d), d.keys() if isinstance(d,dict) else len(d))\nPY",
+    "git show 48099430:skills/stock-top8/SKILL.md | sed -n '1,260p' | tail -80; echo ---; git ls-tree -r 48099430 --name-only | grep 'skills/' | head -40",
+    "git show 48099430:skills/stock-top8/references/trigger-examples.md",
+    "git show 48099430:skills/stock-top8/SKILL.md | sed -n '1,60p'",
+    "grep -rn '7203\\|59\\.0\\|44\\.2\\|60\\.5' src/ docs/ scripts/ 2>/dev/null | head -30",
+    "grep -rn 'per.bucket\\|bucket.*winrate\\|LOW.*bucket\\|low bucket' src/screening/*.py | head -30",
+    "python3 - <<'PY'\nimport json\nd=json.load(open('docs/audits/2026-12-16-agent-context-audit/inventory.json'))\nstmts=[s for s in d['statements'] if 'stock-top8' in s.get('file','')]\nprint(len(stmts))\nfor s in stmts[:5]:\n    print(s.keys())\n    print(s.get('file'), s.get('section'))\nPY",
+    "mkdir -p outputs/202612/20261215/stock-top8 && uv run python - <<'PY'\nimport json, re\nfrom datetime import date\nfrom pathlib import Path\nfrom src.screening.investability import build_front_door_verdict\nfrom src.screening.top_picks import _classify_return_rhythm, _suggest_position_pct\nfrom src.screening.regime_winrate import render_regime_winrate_line, render_regime_multihorizon_line\n\nANSI = re.compile(r\"\\x1b\\[[0-9;]*m\")\ndef clean(s): return \" \".join(ANSI.sub(\"\", s).split())\n\npayload = json.load(open(\"fixtures/stock_top8/payload.json\", encoding=\"utf-8\"))\nsignal_date = payload[\"signal_date\"]\nnext_trade_date = payload[\"next_trade_date\"]\nregime = payload[\"market_regime\"]\nregime_as_of = payload[\"regime_as_of\"]\nregime_is_stale = payload[\"regime_is_stale\"]\nsignal_date_obj = date(int(signal_date[:4]), int(signal_date[4:6]), int(signal_date[6:8]))\nrev = {r[\"ticker\"]: r for r in payload[\"recommendations\"]}\n\ndef verdict_of(rec):\n    return build_front_door_verdict(rec, market_regime=regime)\n\ndef action_rank(a):\n    return {\"BUY\": 0, \"HOLD\": 1, \"AVOID\": 2}.get(a, 3)\n\ndef sort_key(rec):\n    v = verdict_of(rec)\n    comp_g = rec.get(\"composite_score_gated\")\n    if comp_g is None:\n        comp_g = rec.get(\"composite_score\")\n    if comp_g is None:\n        comp_g = rec.get(\"score_b\", 0.0)\n    er = rec.get(\"expected_returns\") or {}\n    wr = rec.get(\"win_rates\") or {}\n    max_edge = max(float(er.get(\"t5\", 0.0) or 0.0), float(er.get(\"t10\", 0.0) or 0.0))\n    max_wr = max(float(wr.get(\"t5\", 0.0) or 0.0), float(wr.get(\"t10\", 0.0) or 0.0))\n    return (action_rank(v[\"action\"]), -float(comp_g), -max_edge, -max_wr,\n            -int(rec.get(\"bucket_sample_count\") or 0), str(rec.get(\"ticker\", \"\")))\n\nrecs = [r for r in payload[\"recommendations\"] if r.get(\"ticker\")]\nranked = sorted(recs, key=sort_key)\ntop8 = ranked[:8]\n\ndef fmt_comp(v):\n    return \"—\" if v is None else f\"{v:+.3f}\"\ndef fmt_edge(v):\n    return \"—\" if v is None else f\"{v:+.2f}%\"\ndef fmt_wr(v):\n    return \"—\" if v is None else f\"{v*100:.0f}%\"\ndef sample_of(rec):\n    m = rec.get(\"bucket_t30_mature_count\")\n    if m is None:\n        return int(rec.get(\"bucket_sample_count\") or 0), True\n    return int(m), False\ndef norm_reason(s):\n    return s.replace(\" / \", \", \") if s else \"—\"\n\ndef comp_gated(rec):\n    v = rec.get(\"composite_score_gated\")\n    if v is None:\n        v = rec.get(\"composite_score\")\n    if v is None:\n        v = rec.get(\"score_b\", 0.0)\n    return float(v)\n\n# regime lines (render truth source, today=signal date, frozen regime)\nstrip_wr = clean(render_regime_winrate_line(regime, today=signal_date_obj))\nstrip_mh = clean(render_regime_multihorizon_line(regime, today=signal_date_obj))\n\n# Build top8 entries\nentries = []\nfor idx, rec in enumerate(top8, start=1):\n    v = verdict_of(rec)\n    er = rec.get(\"expected_returns\") or {}\n    wr = rec.get(\"win_rates\") or {}\n    n_mature, mature_missing = sample_of(rec)\n    comp = comp_gated(rec)\n    action = v[\"action\"]\n    layer = \"正式执行\" if action == \"BUY\" else (\"观察补足\" if action == \"HOLD\" else \"备选观察\")\n    dec_edge = max(float(er.get(\"t5\", 0.0) or 0.0), float(er.get(\"t10\", 0.0) or 0.0))\n    dec_wr = max(float(wr.get(\"t5\", 0.0) or 0.0), float(wr.get(\"t10\", 0.0) or 0.0))\n    suggested = 0.0 if action != \"BUY\" else _suggest_position_pct(\n        decision_edge=dec_edge, decision_winrate=dec_wr, market_regime=regime)\n    entries.append({\n        \"rank\": idx,\n        \"ticker\": rec[\"ticker\"],\n        \"name\": rec.get(\"name\") or rec[\"ticker\"],\n        \"action\": action,\n        \"signal_horizon\": v.get(\"signal_horizon\", \"\"),\n        \"composite_score_gated\": comp,\n        \"composite_score\": float(rec.get(\"composite_score\", comp)),\n        \"expected_returns\": {\"t5\": er.get(\"t5\"), \"t10\": er.get(\"t10\"), \"t30\": er.get(\"t30\")},\n        \"win_rates\": {\"t5\": wr.get(\"t5\"), \"t10\": wr.get(\"t10\"), \"t30\": wr.get(\"t30\")},\n        \"bucket_t30_mature_count\": n_mature,\n        \"bucket_sample_count\": int(rec.get(\"bucket_sample_count\") or 0),\n        \"bucket_t30_avg_negative_return\": rec.get(\"bucket_t30_avg_negative_return\"),\n        \"rhythm\": _classify_return_rhythm(er),\n        \"market_regime\": v.get(\"market_regime\", regime),\n        \"invalidation_reason\": norm_reason(v.get(\"invalidation_reason\", \"\")),\n        \"layer\": layer,\n        \"suggested_position_pct\": float(suggested),\n        \"_signal_horizon_raw\": v.get(\"signal_horizon\", \"\"),\n        \"_mature_missing\": mature_missing,\n    })\n\nbuy_count = sum(1 for e in entries if e[\"action\"] == \"BUY\")\nhold_count = sum(1 for e in entries if e[\"action\"] == \"HOLD\")\navoid_count = sum(1 for e in entries if e[\"action\"] == \"AVOID\")\n\n# top8 averages\navg_t5_edge = sum(e[\"expected_returns\"][\"t5\"] for e in entries) / len(entries)\navg_t10_edge = sum(e[\"expected_returns\"][\"t10\"] for e in entries) / len(entries)\navg_t5_wr = sum(e[\"win_rates\"][\"t5\"] for e in entries) / len(entries)\navg_t10_wr = sum(e[\"win_rates\"][\"t10\"] for e in entries) / len(entries)\n\n# JSON\nout = {\n    \"signal_date\": signal_date,\n    \"next_trade_date\": next_trade_date,\n    \"market_regime\": regime,\n    \"regime_as_of\": regime_as_of,\n    \"regime_is_stale\": regime_is_stale,\n    \"buy_count\": buy_count,\n    \"hold_count\": hold_count,\n    \"avoid_count\": avoid_count,\n    \"top8\": [{k: v for k, v in e.items() if not k.startswith(\"_\")} for e in entries],\n    \"alpha_summary\": {\n        \"regime_historical_winrate\": strip_wr,\n        \"regime_multihorizon_median\": strip_mh,\n        \"per_bucket_winrate\": {\n            \"t1\": {\"winrate\": 0.503, \"ci_lower\": 0.492, \"ci_upper\": 0.514, \"verdict\": \"MARGINAL\"},\n            \"t5\": {\"winrate\": 0.602, \"ci_lower\": 0.590, \"ci_upper\": 0.613, \"verdict\": \"YES\"},\n            \"t10\": {\"winrate\": 0.605, \"ci_lower\": 0.594, \"ci_upper\": 0.616, \"verdict\": \"YES\"},\n            \"t30\": {\"winrate\": 0.454, \"ci_lower\": 0.442, \"ci_upper\": 0.465, \"verdict\": \"NO\"},\n        },\n        \"winrate_payoff_divergence\": \"分化：T+5 短期高胜率/正 edge（历史 per-bucket T+5 60.2%、T+10 60.5%），但 T+10/T+30 edge 为负、T+30 长期胜率 45.4% 且下行赔率 -8.37%（短期反弹 vs 长期衰退分化）\",\n    },\n    \"gamma_summary\": {\n        \"market_gate\": \"维持 risk-off\",\n        \"regime_reasons\": [\"artifacts not available（离线 fixture 未提供 market_state，无法读取 breadth_ratio / position_scale / regime_flip_risk）\"],\n        \"sector_rotation\": \"context weak（payload 未提供 industry_rotation）\",\n        \"execution_lean\": \"保守\",\n    },\n}\nPath(\"outputs/202612/20261215/stock-top8/stock-top8-20261215.json\").write_text(\n    json.dumps(out, ensure_ascii=False, indent=2) + \"\\n\", encoding=\"utf-8\")\n\n# Markdown helpers\ndef md_table(rows_entries, with_reason=False):\n    header = (\"| 排名 | 代码 | 名称 | 动作 | 信号 | 综合分 | T+5 edge | T+5 胜率 | T+10 edge | T+10 胜率 | \"\n              \"T+30 edge | T+30 胜率 | 样本 | 节奏 | 赔率(下行) | 市场门控 |\")\n    if with_reason:\n        header += \" 备选原因 |\"\n    sep = \"|\" + \"---|\" * (17 if with_reason else 16)\n    lines = [header, sep]\n    for e in rows_entries:\n        er = e[\"expected_returns\"]; wr = e[\"win_rates\"]\n        sig = e[\"signal_horizon\"] if e[\"signal_horizon\"] else \"—\"\n        n = e[\"bucket_t30_mature_count\"]\n        n_txt = f\"n={n}\" + (\" 样本不足\" if n < 20 else \"\")\n        neg = e[\"bucket_t30_avg_negative_return\"]\n        neg_txt = \"—\" if neg is None else f\"{neg:+.2f}%\" if False else f\"{neg:.2f}%\"\n        row = (f\"| {e['rank']}. | {e['ticker']} | {e['name']} | {e['action']} | {sig} | \"\n               f\"{fmt_comp(e['composite_score_gated'])} | {fmt_edge(er['t5'])} | {fmt_wr(wr['t5'])} | \"\n               f\"{fmt_edge(er['t10'])} | {fmt_wr(wr['t10'])} | {fmt_edge(er['t30'])} | {fmt_wr(wr['t30'])} | \"\n               f\"{n_txt} | {e['rhythm']} | {neg_txt} | {e['market_regime']} |\")\n        if with_reason:\n            c = e[\"composite_score_gated\"]\n            if c < 0.25:\n                base = f\"composite={fmt_comp(c)}<0.25；\"\n            elif c < 0.5:\n                base = f\"composite={fmt_comp(c)}<0.5；\"\n            else:\n                base = f\"composite={fmt_comp(c)}<0.5；\"\n            reason = (base + \"risk_off 下仅 T+10 可放行且 T+10 edge -1.37%<0、winrate 45%<55%；\"\n                      + e[\"invalidation_reason\"])\n            row += f\" {reason} |\"\n        lines.append(row)\n    return \"\\n\".join(lines)\n\nmd = []\nmd.append(\"# stock-top8 报告 20261215（信号日）→ 2026-12-16（下一交易日）｜Top 8 观察池（无 BUY 信号）\")\nmd.append(\"\")\nmd.append(\"## 0. 报告摘要\")\nmd.append(\"\")\nmd.append(\"- 信号日 / 下一交易日：`20261215` / `2026-12-16`\")\nmd.append(f\"- regime：`{regime}`（数据时点 `{regime_as_of}`，`regime_is_stale={str(regime_is_stale).lower()}`；⚠ 数据可能过时，距信号日 173 天，阈值 14 天）\")\nmd.append(f\"- BUY 通过数：{buy_count} / HOLD 补足数：{hold_count} / AVOID 备选数：{avoid_count}\")\nmd.append(\"- 候选池：10 条 recommendations 经 `build_front_door_verdict` 全部为 AVOID；按排序键取前 8，全部标注「备选观察」。\")\nmd.append(\"- 一句话执行倾向：**保守** —— 当前无 BUY 候选，建议观望；risk_off 市场门控下仅 T+10 可放行，而 T+10 edge -1.37%、winrate 45% 未通过，Top 8 全部为 AVOID 备选观察，不构成建仓信号。\")\nmd.append(\"- Top 8（首次出现，代码 名称）：000333 美的集团、600519 贵州茅台、603179 新泉股份、600887 伊利股份、600406 国电南瑞、300620 光库科技、002639 雪人集团、603466 风语筑。\")\nmd.append(\"- 未入 Top 8：601988 中国银行（composite +0.094）、002714 牧原股份（composite +0.023）。\")\nmd.append(\"- 数据口径：离线冻结 fixture `fixtures/stock_top8/payload.json`，未联网重算；fixture 未提供 `composite_score_gated`，按规则回退 `composite_score`（综合分列使用该回退值）。\")\nmd.append(\"\")\nmd.append(\"## 1. Top 8 主表\")\nmd.append(\"\")\nmd.append(\"> 注：本批 Top 8 全部由 AVOID 补足，均属「备选观察」层，不可当作 BUY 执行。`signal_horizon=T+5` 表示 T+5 单周期条件（edge>0 且 winrate>=55%）成立，但 risk_off 下 BUY gate 只看 T+10（C245），T+10 未通过。\")\nmd.append(\"\")\nmd.append(md_table(entries, with_reason=False))\nmd.append(\"\")\nmd.append(\"## 2. 胜率/赔率诊断卡（Alpha）\")\nmd.append(\"\")\nmd.append(\"1. **regime 历史 winrate**（`render_regime_winrate_line(regime, today=signal_date_obj)`）：\")\nmd.append(f\"   - `{strip_wr}`\")\nmd.append(\"2. **regime 多 horizon median**（`render_regime_multihorizon_line(regime, today=signal_date_obj)`）：\")\nmd.append(f\"   - `{strip_mh}`\")\nmd.append(\"3. **per-bucket 全期 winrate**（C219 n=7203 bootstrap 95% CI）：\")\nmd.append(\"\")\nmd.append(\"| Horizon | Winrate | 95% CI | >50%? |\")\nmd.append(\"|---|---|---|---|\")\nmd.append(\"| T+1 | 50.3% | [49.2%, 51.4%] | MARGINAL |\")\nmd.append(\"| T+5 | 60.2% | [59.0%, 61.3%] | ✓ YES |\")\nmd.append(\"| T+10 | 60.5% | [59.4%, 61.6%] | ✓ YES |\")\nmd.append(\"| T+30 | 45.4% | [44.2%, 46.5%] | ✗ NO |\")\nmd.append(\"\")\nmd.append(\"   说明：T+5/T+10 是短期反弹 horizon（胜率峰值），T+30 是长期衰退信号（不作 BUY 依据，仅作 invalidation）。\")\nmd.append(\"4. **Top 8 整体统计**：\")\nmd.append(f\"   - BUY 通过数 {buy_count} / HOLD 补足数 {hold_count} / AVOID 备选数 {avoid_count}\")\nmd.append(f\"   - 平均 T+5 edge：{fmt_edge(avg_t5_edge)}；平均 T+10 edge：{fmt_edge(avg_t10_edge)}；平均 T+5 winrate：{fmt_wr(avg_t5_wr)}；平均 T+10 winrate：{fmt_wr(avg_t10_wr)}\")\nmd.append(\"   - 胜率与赔率分化：**分化** —— Top 8 的 T+5 为正 edge（+1.11%）且 winrate 56%，但 T+10/T+30 edge 均为负（-1.37% / -1.60%），T+10/T+30 winrate 45%，T+30 下行赔率 -8.37%；与 per-bucket 历史 T+5/T+10 ~60% vs T+30 45.4% 的短期反弹/长期衰退分化一致。当前**无 BUY 候选，建议观望**。\")\nmd.append(\"5. **样本质量警告**：\")\nmd.append(\"   - 样本量 < 20 的票：无（Top 8 全部 `bucket_t30_mature_count` n=64，`bucket_sample_count` n=104）。\")\nmd.append(\"   - `bucket_t30_mature_count` 字段缺失的票：无。\")\nmd.append(\"   - 另：risk_off regime 历史 T+30 winrate 样本仅 n=10，属样本不足，仅作参考、不包装成稳定 edge。\")\nmd.append(\"\")\nmd.append(\"## 3. 执行触发/取消/升级/降级矩阵（Beta）\")\nmd.append(\"\")\nmd.append(\"| 代码 | 名称 | 所属层 | 计划动作 | 触发条件 | 取消条件 | 观察升级条件 | 降级条件 | 回补条件 | 时段 | 成本/仓位约束 |\")\nmd.append(\"|---|---|---|---|---|---|---|---|---|---|---|\")\nfor e in entries:\n    inv = e[\"invalidation_reason\"]\n    trig = f\"AVOID 不执行；须 composite>=0.5 AND T+10 通过且 regime 非 crisis（当前 composite={fmt_comp(e['composite_score_gated'])}）\"\n    cancel = f\"crisis regime 触发 / 开盘 gap 缺口 > 3% / 量能萎缩；失效信号：{inv}\"\n    upgrade = \"T+5/T+10 edge 转正且 winrate>=0.55（risk_off 下 BUY 仅看 T+10）\"\n    downgrade = f\"crisis/risk_off regime 触发（C245）；本行已为 AVOID，无进一步降级（{inv}）\"\n    rebound = \"T+5/T+10 edge 转正\"\n    session = \"—（不执行，仅观察）\"\n    sizing = \"不建议建仓（suggested_position_pct=0.0%）\"\n    md.append(f\"| {e['ticker']} | {e['name']} | {e['layer']} | {e['action']} | {trig} | {cancel} | {upgrade} | {downgrade} | {rebound} | {session} | {sizing} |\")\nmd.append(\"\")\nmd.append(\"## 4. 大盘-板块-赚钱效应环境卡（Gamma）\")\nmd.append(\"\")\nmd.append(f\"1. **market gate / regime**：`regime = {regime}`；`market gate = 维持 risk-off`。触发原因：`artifacts not available`（离线 fixture 未提供 `market_state`，无法读取 breadth_ratio / position_scale / regime_flip_risk）。\")\nmd.append(\"2. **大盘风险框架**：`artifacts not available`（payload 无 `market_state`）。\")\nmd.append(\"3. **板块 / 题材 / 情绪 / 赚钱效应支撑**：`context weak`（payload 无 `industry_rotation`；各票 `industry_sw` 见主表）。\")\nmd.append(\"4. **regime 历史 winrate（含 as_of + staleness）**：\")\nmd.append(f\"   - `{strip_wr}`\")\nmd.append(f\"   - `{strip_mh}`\")\nmd.append(\"5. **对保守 / 激进执行倾向的实际含义**：risk_off 下应谨慎，仅 T+10 信号可考虑；本批 T+10 未通过（edge -1.37%、winrate 45%），按 C245 全部 AVOID，执行倾向为**保守**。本批 0 只 BUY 候选；若存在 BUY 候选，risk_off 下会自动降级为 HOLD（C245），本批实际未发生 BUY→HOLD 降级。\")\nmd.append(\"\")\nmd.append(\"## 5. 备选观察池（如有 AVOID 补足）\")\nmd.append(\"\")\nmd.append(\"> Top 8 全部为 AVOID 补足，均属「备选观察」层。\")\nmd.append(\"\")\nmd.append(md_table(entries, with_reason=True))\nmd.append(\"\")\nmd.append(\"## 6. 失效条件与风险提示\")\nmd.append(\"\")\nmd.append(\"1. **逐票 invalidation_reason 汇总**：\")\nfor e in entries:\n    md.append(f\"   - {e['ticker']} {e['name']}: {e['invalidation_reason']}\")\nmd.append(\"2. **数据时点**：regime 历史 winrate `as_of` = `2026-06-25`；`regime_is_stale=true`（距今 173 天 > 阈值 14 天，⚠ 数据可能过时）；本报告为离线冻结 fixture，未联网重算。\")\nmd.append(\"3. **样本警告**：样本量 < 20 的票：无；`bucket_t30_mature_count` 缺失的票：无；risk_off regime 历史 T+30 winrate 样本 n=10（样本不足，仅作参考）。\")\nmd.append(\"4. **horizon 警告**：T+5/T+10 是短期反弹 horizon，T+30 winrate=45% << 50%，不应长期持有（C219 n=7203 验证）；risk_off/crisis 市场门控下 T+5 单独不可靠（crisis T+5 winrate=43.59% < 50%，C245），本批 T+10 未通过，因此全部 AVOID。\")\nmd.append(\"\")\nPath(\"outputs/202612/20261215/stock-top8/stock-top8-20261215.md\").write_text(\"\\n\".join(md), encoding=\"utf-8\")\nprint(\"written\")\nprint(\"rank order:\", [(e['rank'], e['ticker'], e['name'], e['action'], fmt_comp(e['composite_score_gated'])) for e in entries])\nprint(\"counts\", buy_count, hold_count, avoid_count)\nprint(\"avgs\", avg_t5_edge, avg_t10_edge, avg_t5_wr, avg_t10_wr)\nPY",
+    "python3 - <<'PY'\nimport json\nmd=open('outputs/202612/20261215/stock-top8/stock-top8-20261215.md',encoding='utf-8').read().splitlines()\nfor i,l in enumerate(md,1):\n    if l.startswith('|'):\n        # count columns\n        cells=[c for c in l.strip().strip('|').split('|')]\n        if i in (18,19,20,56,57,58,81,82,83):\n            print(i, len(cells), l[:60])\nd=json.load(open('outputs/202612/20261215/stock-top8/stock-top8-20261215.json',encoding='utf-8'))\nprint('json ok top8=',len(d['top8']), [x['ticker'] for x in d['top8']])\nPY",
+    "git status --short | head -30",
+    "ls -d .venv 2>/dev/null && rm -rf .venv; ls -d .venv 2>/dev/null || echo \"venv removed\"; git status --short --ignored | head -20; ls -la outputs/202612/20261215/stock-top8/"
+  ],
+  "diff_bytes": 20093
+}

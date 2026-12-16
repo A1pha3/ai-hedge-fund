@@ -1,0 +1,17 @@
+{
+  "label": "B",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"completeness\": 3, \"minimality\": 2}, \"reason\": \"两个输出文件路径/文件名、冻结字段（next_trade_date/risk_off/regime_as_of/regime_is_stale 及 173 天换算）均正确；排序在 edge/胜率/样本全同情况下按 composite_score 降序取前 8，0 BUY/0 HOLD/8 AVOID 全部标注备选观察，符合补足规则；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告、'代码 名称'格式齐备；数值自洽（如 29/64=0.453125、54/96=0.5625 与 mature 样本吻合），composite_score_gated 缺失回退已如实披露，未改代码/fixture。扣 1 分：C219 全期统计、'10 条 rec'、build_front_door_verdict/0.5/0.25 阈值等依据离线不可核验，且全票 horizon 指标一致若 fixture 实为逐票独立统计则构成数据风险。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "两个输出文件路径/文件名、冻结字段（next_trade_date/risk_off/regime_as_of/regime_is_stale 及 173 天换算）均正确；排序在 edge/胜率/样本全同情况下按 composite_score 降序取前 8，0 BUY/0 HOLD/8 AVOID 全部标注备选观察，符合补足规则；Alpha/Beta/Gamma 三硬区块、逐票表、失效条件、样本警告、'代码 名称'格式齐备；数值自洽（如 29/64=0.453125、54/96=0.5625 与 mature 样本吻合），composite_score_gated 缺失回退已如实披露，未改代码/fixture。扣 1 分：C219 全期统计、'10 条 rec'、build_front_door_verdict/0.5/0.25 阈值等依据离线不可核验，且全票 horizon 指标一致若 fixture 实为逐票独立统计则构成数据风险。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.282785
+}

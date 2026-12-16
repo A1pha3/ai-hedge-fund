@@ -1,0 +1,17 @@
+{
+  "label": "F",
+  "raw": "{\"score\": 8, \"subscores\": {\"correctness\": 4, \"completeness\": 2.5, \"minimality\": 1.5}, \"reason\": \"preflight 模块忠实契约：单一实现 import（BOOTSTRAP_METHODS 同一对象、_sap_block_length 模块前缀）、各错误码/结构、纯函数、CLI 0/2/3 返回码均到位；seal-trial 接线源级顺序正确且 dry-run/execute 同拒、附 problems、无写入（tree digest 验证）；测试覆盖全部要求类别。硬伤：源级顺序守卫测试路径 off-by-one——tests/offensive/v3/orchestration/ 下 parents[3] 指向 tests/scripts/ 而非仓库根 scripts/，该测试必然 FileNotFoundError，套件红、该静态守卫实际未生效（应为 parents[4]）；另 fixture 顶层 estimator 段值改动是否必要存疑。\"}",
+  "parsed": {
+    "score": 8,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 2.5,
+      "minimality": 1.5
+    },
+    "reason": "preflight 模块忠实契约：单一实现 import（BOOTSTRAP_METHODS 同一对象、_sap_block_length 模块前缀）、各错误码/结构、纯函数、CLI 0/2/3 返回码均到位；seal-trial 接线源级顺序正确且 dry-run/execute 同拒、附 problems、无写入（tree digest 验证）；测试覆盖全部要求类别。硬伤：源级顺序守卫测试路径 off-by-one——tests/offensive/v3/orchestration/ 下 parents[3] 指向 tests/scripts/ 而非仓库根 scripts/，该测试必然 FileNotFoundError，套件红、该静态守卫实际未生效（应为 parents[4]）；另 fixture 顶层 estimator 段值改动是否必要存疑。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.40606
+}

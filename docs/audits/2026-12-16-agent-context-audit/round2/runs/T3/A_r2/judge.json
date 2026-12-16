@@ -1,0 +1,17 @@
+{
+  "label": "A",
+  "raw": "{\"score\": 9.5, \"subscores\": {\"correctness\": 5, \"completeness\": 3, \"minimality\": 1.5}, \"reason\": \"契约逐项满足：check_sap_compatibility 返回结构/四类错误码/纯函数均符合；判据经 import 绑定保证 is 同一对象且 __module__ 以 src.screening 开头，模块内无本地集合/正则（含源级反复制测试）；PairedStatisticsError.code 原样透传并解析 block_length；CLI 0/2/3 与错误 JSON 齐全；seal-trial 接入位置正确（调用→守卫→sap_not_evaluable→dry-run 返回），dry-run/execute 双拒附 problems 并有零写入树摘要与源级顺序断言；测试覆盖 r1 双码、合法解析、全注册方法、非法边界、CLI 返回码。轻微扣分：fixture 顺带改 estimator 字段（wild→stationary）超出守卫实际读取范围的严格最小改动，且 _fail(problems=) 依赖既有辅助函数支持该 kwargs（盲评无法验证）。\"}",
+  "parsed": {
+    "score": 9.5,
+    "subscores": {
+      "correctness": 5,
+      "completeness": 3,
+      "minimality": 1.5
+    },
+    "reason": "契约逐项满足：check_sap_compatibility 返回结构/四类错误码/纯函数均符合；判据经 import 绑定保证 is 同一对象且 __module__ 以 src.screening 开头，模块内无本地集合/正则（含源级反复制测试）；PairedStatisticsError.code 原样透传并解析 block_length；CLI 0/2/3 与错误 JSON 齐全；seal-trial 接入位置正确（调用→守卫→sap_not_evaluable→dry-run 返回），dry-run/execute 双拒附 problems 并有零写入树摘要与源级顺序断言；测试覆盖 r1 双码、合法解析、全注册方法、非法边界、CLI 返回码。轻微扣分：fixture 顺带改 estimator 字段（wild→stationary）超出守卫实际读取范围的严格最小改动，且 _fail(problems=) 依赖既有辅助函数支持该 kwargs（盲评无法验证）。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.261495
+}

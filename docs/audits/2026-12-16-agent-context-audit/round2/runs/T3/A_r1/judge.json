@@ -1,0 +1,17 @@
+{
+  "label": "B",
+  "raw": "{\"score\": 10, \"subscores\": {\"correctness\": 5, \"completeness\": 3, \"minimality\": 2}, \"reason\": \"契约逐条满足：返回结构与全部错误码、纯函数零写入、CLI 0/2/3 均实现；判据经 import 复用并有同对象断言与源级反复制守卫；seal-trial 接入顺序源级+行为双向钉死，dry-run/execute 同拒且树摘要证零写入；测试覆盖任务列出的全部边界（含 r1 双错误码、全注册 method、顺序断言、正例不回归）；改动仅限必要四文件，fixture 改为合法 SAP 属守卫所需并在负例中保留 r1 形态。\"}",
+  "parsed": {
+    "score": 10,
+    "subscores": {
+      "correctness": 5,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "契约逐条满足：返回结构与全部错误码、纯函数零写入、CLI 0/2/3 均实现；判据经 import 复用并有同对象断言与源级反复制守卫；seal-trial 接入顺序源级+行为双向钉死，dry-run/execute 同拒且树摘要证零写入；测试覆盖任务列出的全部边界（含 r1 双错误码、全注册 method、顺序断言、正例不回归）；改动仅限必要四文件，fixture 改为合法 SAP 属守卫所需并在负例中保留 r1 形态。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.34326
+}

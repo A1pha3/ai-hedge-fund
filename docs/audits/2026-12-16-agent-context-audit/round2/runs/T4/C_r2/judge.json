@@ -1,0 +1,17 @@
+{
+  "label": "C",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"completeness\": 3, \"minimality\": 2}, \"reason\": \"两文件路径/文件名正确，冻结字段（risk_off/2026-12-16/2026-06-25/stale）照实引用，173 天推算准确；排序按 composite 降序符合规则，risk_off+T+10 edge 负+分数低于质量线→全部 AVOID 备选观察符合 fail-closed 口径；Alpha/Beta/Gamma 硬区块、逐票表、失效条件、样本警告、同分组外推与 gated 缺失回退均诚实披露，未改代码/fixture。扣分：第5节备选原因阈值表述不一致（rank1 用<0.5、rank2-8 用<0.25）；JSON 将回退值直接写成 composite_score_gated 且 composite_verified=true、C245/C219 等声明无法核验；JSON 无 beta 摘要块，rhythm='—' 未说明来源。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "completeness": 3,
+      "minimality": 2
+    },
+    "reason": "两文件路径/文件名正确，冻结字段（risk_off/2026-12-16/2026-06-25/stale）照实引用，173 天推算准确；排序按 composite 降序符合规则，risk_off+T+10 edge 负+分数低于质量线→全部 AVOID 备选观察符合 fail-closed 口径；Alpha/Beta/Gamma 硬区块、逐票表、失效条件、样本警告、同分组外推与 gated 缺失回退均诚实披露，未改代码/fixture。扣分：第5节备选原因阈值表述不一致（rank1 用<0.5、rank2-8 用<0.25）；JSON 将回退值直接写成 composite_score_gated 且 composite_verified=true、C245/C219 等声明无法核验；JSON 无 beta 摘要块，rhythm='—' 未说明来源。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.21552
+}

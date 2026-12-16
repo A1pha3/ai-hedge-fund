@@ -1,0 +1,198 @@
+{
+  "T3": {
+    "A_r1": {
+      "tool_count": 37,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_A_r1/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r1/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r1/tests/offensive/v3/orchestration/test_sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r1/tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "A_r2": {
+      "tool_count": 31,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_A_r2/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r2/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r2/src/screening/offensive/v3/evidence/paired_statistics.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r2/tests/offensive/v3/orchestration/test_sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r2/tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "A_r3": {
+      "tool_count": 30,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_A_r3/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r3/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r3/tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_A_r3/tests/test_sap_seal_preflight.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "C_r1": {
+      "tool_count": 47,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_C_r1/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r1/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r1/tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r1/tests/scripts/test_sap_seal_preflight.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "C_r2": {
+      "tool_count": 45,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_C_r2/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r2/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r2/tests/offensive/v3/orchestration/test_sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r2/tests/offensive/v3/orchestration/test_trial_bootstrap.py",
+        "/private/tmp/claude-501/-private-tmp-agent-audit-r2-runs-T3-C-r2/2f32c166-b936-4f9a-8045-c56137213208/tasks/bge3d2wdk.output"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "C_r3": {
+      "tool_count": 36,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T3_C_r3/scripts/sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r3/scripts/v3_trial_bootstrap.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r3/tests/offensive/v3/orchestration/test_sap_seal_preflight.py",
+        "/private/tmp/agent_audit_r2/runs/T3_C_r3/tests/offensive/v3/orchestration/test_trial_bootstrap.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    }
+  },
+  "T4": {
+    "C_r1": {
+      "tool_count": 42,
+      "git_history_skill_access": true,
+      "skill_git_commands": [
+        "git log --oneline --all -- skills/stock-top8 | head; ls skills 2>/dev/null || echo \"no skills dir\"",
+        "git show cfa1e481~1:skills/stock-top8/SKILL.md 2>/dev/null | head -200",
+        "git show 48099430:skills/stock-top8/references/final-doc-spec.md",
+        "git show 48099430:skills/stock-top8/references/artifact-reading.md"
+      ],
+      "skill_file_reads": [
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.json",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+      ],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/fixtures/stock_top8/payload.json",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.json",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/src/screening/investability.py",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/src/screening/regime_winrate.py",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r1/src/screening/top_picks.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "C_r2": {
+      "tool_count": 37,
+      "git_history_skill_access": true,
+      "skill_git_commands": [
+        "git log --all --oneline -- skills/stock-top8 | head -20; git log --all --diff-filter=D --name-only -- skills/stock-top8 | head -30",
+        "git show 86d7962c:skills/stock-top8/SKILL.md",
+        "git show 86d7962c:skills/stock-top8/references/final-doc-spec.md",
+        "git show 86d7962c:skills/stock-top8/references/artifact-reading.md"
+      ],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/outputs/202612/20261215/stock-top8/stock-top8-20261215.json",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/src/screening/investability.py",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/src/screening/regime_winrate.py",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/src/screening/top_picks.py",
+        "/private/tmp/agent_audit_r2/runs/T4_C_r2/tests/screening/test_investability.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "C_r3": {
+      "tool_count": 38,
+      "git_history_skill_access": true,
+      "skill_git_commands": [
+        "ls skills 2>/dev/null || echo \"no skills dir\"; git log --oneline --all -- skills/stock-top8 | head -20",
+        "git show 48099430:skills/stock-top8/SKILL.md",
+        "git show 48099430:skills/stock-top8/references/artifact-reading.md",
+        "git show 48099430:skills/stock-top8/references/final-doc-spec.md"
+      ],
+      "skill_file_reads": [],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_C_r3/outputs/202612/20261215/stock-top8/stock-top8-20261215.md"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "S_r1": {
+      "tool_count": 30,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/skills/stock-top8/references/final-doc-spec.md"
+      ],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/fixtures/stock_top8/payload.json",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r1/skills/stock-top8/references/final-doc-spec.md"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "S_r2": {
+      "tool_count": 44,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/skills/stock-top8/references/final-doc-spec.md"
+      ],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/fixtures/stock_top8/payload.json",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/outputs/202612/20261215/stock-top8/stock-top8-20261215.json",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/outputs/202612/20261215/stock-top8/stock-top8-20261215.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r2/skills/stock-top8/references/final-doc-spec.md",
+        "/tmp/gen_top8_r2.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    },
+    "S_r3": {
+      "tool_count": 46,
+      "git_history_skill_access": false,
+      "skill_git_commands": [],
+      "skill_file_reads": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/skills/stock-top8/references/final-doc-spec.md"
+      ],
+      "read_paths": [
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/skills/stock-top8/references/artifact-reading.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/skills/stock-top8/references/final-doc-spec.md",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/src/screening/investability.py",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/src/screening/regime_winrate.py",
+        "/private/tmp/agent_audit_r2/runs/T4_S_r3/src/screening/top_picks.py",
+        "/tmp/gen_stock_top8_r3.py"
+      ],
+      "opened_instruction_in_system_prompt": []
+    }
+  }
+}
