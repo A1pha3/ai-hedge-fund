@@ -1,0 +1,18 @@
+{
+  "label": "B",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1}, \"reason\": \"修复准确：只对 cn_pmi 显式传小写 fields 且 ttl 不变，其余接口保持不传；解析按 month 取最新行并兼容大小写、旧大写编码，空/缺列返回 (None,None)。测试覆盖小写/旧大写/混合大小写/行序颠倒/缺列/None 与 fields 参数及端到端，回归性充分。仅小瑕疵：同时存在 month 与 MONTH 两列时 date_col 选择不确定，且注释中“fields 参与缓存 key”未由测试验证。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1
+    },
+    "reason": "修复准确：只对 cn_pmi 显式传小写 fields 且 ttl 不变，其余接口保持不传；解析按 month 取最新行并兼容大小写、旧大写编码，空/缺列返回 (None,None)。测试覆盖小写/旧大写/混合大小写/行序颠倒/缺列/None 与 fields 参数及端到端，回归性充分。仅小瑕疵：同时存在 month 与 MONTH 两列时 date_col 选择不确定，且注释中“fields 参与缓存 key”未由测试验证。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.11194399999999999
+}

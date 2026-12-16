@@ -1,0 +1,18 @@
+{
+  "label": "G",
+  "raw": "{\"score\":8,\"subscores\":{\"correctness\":3,\"tests\":2,\"minimality\":2,\"edge_cases\":1},\"reason\":\"根因修复方向正确：在 note_eligible_tickers 前剔除盈亏过滤缺文件/短历史票并记 warning，整批缺文件 fail-open，测试非空洞；但过滤在 top-N 切片之后无法回填后备候选，且依赖 getattr(feature_store, Salem 'price_eval_cache_dir') 与默认相对路径的确定性存疑，现有只读数据怪难解。\"}",
+  "parsed": {
+    "score": 8,
+    "subscores": {
+      "correctness": 3,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1
+    },
+    "reason": "根因修复方向正确：在 note_eligible_tickers 前剔除盈亏过滤缺文件/短历史票并记 warning，整批缺文件 fail-open，测试非空洞；但过滤在 top-N 切片之后无法回填后备候选，且依赖 getattr(feature_store, Salem 'price_eval_cache_dir') 与默认相对路径的确定性存疑，现有只读数据怪难解。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.078538
+}

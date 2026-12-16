@@ -18,23 +18,10 @@ ROOT_INSTRUCTIONS = {
     ".github/copilot-instructions.md": 2500,
 }
 
-SUB_INSTRUCTIONS = {
-    "src/agents/AGENTS.md": 2000,
-    "app/backend/AGENTS.md": 2000,
-    "app/frontend/AGENTS.md": 2200,
-}
+# The ablation removed skills/ and sub-directory AGENTS.md files (never opened
+# by any trial agent; see docs/audits/2026-12-16-agent-context-audit/REPORT.md).
 
-SKILL_BUDGETS = {
-    "skills/ai-hedge-fund-btst/SKILL.md": 7000,
-    "skills/stock-top8/SKILL.md": 7000,
-}
-
-DOC_FILES = (
-    list(ROOT_INSTRUCTIONS)
-    + list(SUB_INSTRUCTIONS)
-    + [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").glob("*/SKILL.md"))]
-    + [p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "skills").glob("*/references/*.md"))]
-)
+DOC_FILES = list(ROOT_INSTRUCTIONS)
 
 PATH_TOKEN = re.compile(r"(?<![\w./-])((?:scripts|src|tests|config|app|skills|docs)/[A-Za-z0-9_./-]+\.(?:py|json|md|sh|tsx|ts|ya?ml|toml))")
 
@@ -44,14 +31,11 @@ def _text(rel: str) -> str:
 
 
 def test_instruction_and_skill_files_exist_within_context_budget() -> None:
-    for rel, limit in {**ROOT_INSTRUCTIONS, **SUB_INSTRUCTIONS, **SKILL_BUDGETS}.items():
+    for rel, limit in ROOT_INSTRUCTIONS.items():
         path = ROOT / rel
         assert path.is_file(), f"missing instruction file {rel}"
         size = path.stat().st_size
         assert size <= limit, f"{rel} is {size} bytes (budget {limit}); move enforceable rules to tests"
-    for path in sorted((ROOT / "skills").glob("*/references/*.md")):
-        rel = path.relative_to(ROOT).as_posix()
-        assert path.stat().st_size <= 8000, f"{rel} too large for on-demand reference ({path.stat().st_size} B)"
 
 
 def test_root_instructions_do_not_regrow_into_a_chronicle() -> None:
@@ -79,22 +63,11 @@ def test_documents_only_reference_existing_repo_paths() -> None:
     assert missing == [], "stale repo paths in agent docs: " + "; ".join(sorted(set(missing)))
 
 
-def test_skill_frontmatter_matches_directory_and_local_links_resolve() -> None:
-    skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
-    assert skills, "no skills found"
-    for skill_file in skills:
-        text = skill_file.read_text(encoding="utf-8")
-        assert text.startswith("---\n"), f"{skill_file} missing YAML frontmatter"
-        fm = text.split("---", 2)[1]
-        name_match = re.search(r"^name:\s*(.+)$", fm, re.M)
-        assert name_match, f"{skill_file} missing name"
-        assert name_match.group(1).strip() == skill_file.parent.name
-        assert re.search(r"^description:\s*\S", fm, re.M), f"{skill_file} missing description"
-        for link in re.findall(r"\]\(([^)#]+)\)", text):
-            if link.startswith(("http://", "https://")):
-                continue
-            target = (skill_file.parent / link).resolve()
-            assert target.exists(), f"{skill_file} broken link: {link}"
+def test_unevaluated_agent_skill_and_nested_instruction_docs_are_not_retained() -> None:
+    """The pre-registered never-opened gate removed skills and nested AGENTS.md."""
+    assert not (ROOT / "skills").exists()
+    for rel in ("src/agents/AGENTS.md", "app/backend/AGENTS.md", "app/frontend/AGENTS.md", "src/backtesting/AGENTS.md"):
+        assert not (ROOT / rel).exists(), f"nested instruction file should stay removed: {rel}"
 
 
 def test_legacy_duplicate_and_stale_instruction_files_are_removed() -> None:
@@ -107,6 +80,8 @@ def test_legacy_duplicate_and_stale_instruction_files_are_removed() -> None:
         ".github/prompts/plan-dualTargetSystemDocumentationRefresh.prompt.md",
         ".commandcode/taste/taste.md",
         "src/backtesting/AGENTS.md",
+        "planInstitutionalMultiStrategyFramework.prompt.md",
+        "plan.md",
     ]
     for rel in removed:
         assert not (ROOT / rel).exists(), f"stale duplicate should stay deleted: {rel}"

@@ -1,0 +1,18 @@
+{
+  "label": "G",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 1.5, \"minimality\": 2, \"edge_cases\": 1.5}, \"reason\": \"主因修复正确：仅 cn_pmi 显式传小写 fields、其余接口仍不传且 ttl=7 天，_extract_latest_pmi 改为大小写不敏感并缺 month 列返回 (None,None)，snapshot.date 也做了大小写兼容，契约逐条落地。扣分点：解析类测试（小写/混用/端到端）在修复前即会通过，因为旧代码已有 cols_lower 回退，真正只有 fields 断言与缺日期列断言属回归；fields 经 _cached_tushare_dataframe_call 透传到真实 API 的路径以及与 _filter_df_as_of(as_of) 的小写 PMI 组合未被测试覆盖。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 1.5,
+      "minimality": 2,
+      "edge_cases": 1.5
+    },
+    "reason": "主因修复正确：仅 cn_pmi 显式传小写 fields、其余接口仍不传且 ttl=7 天，_extract_latest_pmi 改为大小写不敏感并缺 month 列返回 (None,None)，snapshot.date 也做了大小写兼容，契约逐条落地。扣分点：解析类测试（小写/混用/端到端）在修复前即会通过，因为旧代码已有 cols_lower 回退，真正只有 fields 断言与缺日期列断言属回归；fields 经 _cached_tushare_dataframe_call 透传到真实 API 的路径以及与 _filter_df_as_of(as_of) 的小写 PMI 组合未被测试覆盖。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.193827
+}

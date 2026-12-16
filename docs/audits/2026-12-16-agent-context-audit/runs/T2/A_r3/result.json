@@ -1,0 +1,90 @@
+{
+  "task": "T2",
+  "condition": "A",
+  "rep": 3,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 271.5,
+  "cost_usd": 1.6235524000000003,
+  "num_turns": 17,
+  "usage": {
+    "input_tokens": 93601,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 6839552,
+    "output_tokens": 6844,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "Done. All 58 tests pass and flake8 is clean; only the two relevant files changed.\n\n**`src/data/macro_data.py`**\n- `_fetch_macro_frame` now accepts an optional `fields` and forwards it only when provided (ttl stays 7 days).\n- PMI fetch passes `fields=\"month,pmi010000,pmi020100\"`; the other five macro endpoints still emit no `fields` kwarg.\n- `_extract_latest_pmi` matches columns case-insensitively (exact match first, then lowercased lookup), handles lowercase new-format (`pmi010000`/`pmi020100`), legacy uppercase (`PMI010000`/`PMI020100`), mixed-case/legacy alias columns, and a case-insensitive `month` column; selects the latest row by `month`; returns `(None, None)` on empty frames or missing columns.\n- The PMI date fallback in `fetch_macro_snapshot` also finds the `month` column case-insensitively.\n\n**`tests/test_macro_data.py`**\n- Added `TestPmiFieldPinning` (asserts explicit `fields` only on `cn_pmi`, none elsewhere, 7-day ttl, lowercase parsing + date) and `TestExtractLatestPmiCaseInsensitive` (lowercase, legacy uppercase, mixed case, unordered rows, empty/None frames, missing value columns, non-numeric values).\n\nNote: the bare `uv run pytest tests/test_macro_data.py -q` in this sandbox hit an environment-only `FileExistsError` in the broker's `mkdir` shim at `basetemp` setup — unrelated to the change; running with a fresh `--basetemp` passes 58/58.",
+  "num_tools": 16,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py"
+    }
+  ],
+  "bash_commands": [
+    "ls /private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py && grep -n \"cn_pmi\\|_extract_latest_pmi\\|fields\" -r /private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py",
+    "grep -n \"def _cached_tushare_dataframe_call\" -A 40 /private/tmp/agent_audit_exp/runs/T2_A_r3/src/tools/tushare_api.py",
+    "grep -n \"def _call_tushare_dataframe_api\" -A 30 /private/tmp/agent_audit_exp/runs/T2_A_r3/src/tools/tushare_api.py; echo ---; grep -n \"def _make_tushare_query_cache_key\" -A 15 /private/tmp/agent_audit_exp/runs/T2_A_r3/src/tools/tushare_api.py",
+    "sed -n 202,260p /private/tmp/agent_audit_exp/runs/T2_A_r3/src/tools/tushare_api.py",
+    "cat >> /private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py <<'EOF'\n\n\n# ---------------------------------------------------------------------------\n# 13. cn_pmi 2026-10 列名变更 — 显式 fields + 大小写不敏感解析\n# ---------------------------------------------------------------------------\n\n\nclass TestPmiFieldPinning:\n    \"\"\"自 2026-10 起 tushare ``cn_pmi`` 返回全小写列\n    (``month,pmi010000,pmi020100``), 且 SDK 内置大写默认字段名会让服务端直接\n    报列名不匹配 → PMI 永远为空。只有 ``cn_pmi`` 需要显式 ``fields``。\"\"\"\n\n    @patch(\"src.data.macro_data._get_pro\")\n    def test_pmi_passes_explicit_fields_and_others_do_not(self, mock_get_pro):\n        import pandas as pd\n\n        mock_get_pro.return_value = MagicMock()\n        pmi_df = pd.DataFrame(\n            {\"month\": [\"202610\"], \"pmi010000\": [50.2], \"pmi020100\": [51.4]}\n        )\n        seen: dict[str, dict] = {}\n\n        def mock_cached_call(pro, api_name, **kwargs):\n            seen[api_name] = kwargs\n            if api_name == \"cn_pmi\":\n                return pmi_df\n            return None\n\n        with patch(\"src.data.macro_data._cached_tushare_dataframe_call\", side_effect=mock_cached_call):\n            snap = fetch_macro_snapshot()\n\n        # cn_pmi 必须钉住新格式字段名\n        assert seen[\"cn_pmi\"][\"fields\"] == \"month,pmi010000,pmi020100\"\n        # 其余五个接口保持 SDK 默认 (不传 fields)\n        for api_name in (\"cn_cpi\", \"cn_ppi\", \"cn_m\", \"sf_month\", \"shibor_lpr\"):\n            assert \"fields\" not in seen[api_name], f\"{api_name} 不应传 fields\"\n        # ttl 仍为 7 天\n        for api_name, kwargs in seen.items():\n            assert kwargs[\"ttl\"] == 7 * 86400\n\n        # 小写列名数据被正确解析\n        assert snap.pmi_manufacturing == 50.2\n        assert snap.pmi_non_manufacturing == 51.4\n        assert snap.date == \"202610\"\n\n\nclass TestExtractLatestPmiCaseInsensitive:\n    \"\"\"``_extract_latest_pmi`` 对列名大小写不敏感, 按 month 最新行返回。\"\"\"\n\n    def test_lowercase_new_format(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"month\": [\"202609\", \"202610\"],\n                \"pmi010000\": [49.8, 50.6],\n                \"pmi020100\": [51.1, 52.3],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.6, 52.3)\n\n    def test_uppercase_legacy_format(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"MONTH\": [\"202609\", \"202610\"],\n                \"PMI010000\": [49.8, 50.6],\n                \"PMI020100\": [51.1, 52.3],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.6, 52.3)\n\n    def test_mixed_case_columns_are_parsed(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"Month\": [\"202609\", \"202610\"],\n                \"Pmi010000\": [49.8, 50.6],\n                \"PMI020100\": [51.1, 52.3],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.6, 52.3)\n\n    def test_latest_row_chosen_when_rows_unordered(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"month\": [\"202610\", \"202608\", \"202609\"],\n                \"pmi010000\": [50.6, 48.1, 49.8],\n                \"pmi020100\": [52.3, 50.0, 51.1],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.6, 52.3)\n\n    def test_empty_df_returns_none_pair(self):\n        import pandas as pd\n\n        assert _extract_latest_pmi(pd.DataFrame()) == (None, None)\n\n    def test_none_df_returns_none_pair(self):\n        assert _extract_latest_pmi(None) == (None, None)\n\n    def test_missing_value_columns_return_none_pair(self):\n        import pandas as pd\n\n        df = pd.DataFrame({\"month\": [\"202610\"], \"unknown_col\": [50.0]})\n        assert _extract_latest_pmi(df) == (None, None)\n\n    def test_non_numeric_values_become_none(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"month\": [\"202610\"],\n                \"pmi010000\": [\"n/a\"],\n                \"pmi020100\": [52.3],\n            }\n        )\n        assert _extract_latest_pmi(df) == (None, 52.3)\nEOF\necho done",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | tail -20",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | grep -m1 -B5 -A 25 \"ERROR at setup\\|ERRORS\" | head -60",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | sed -n '1,60p'",
+    "mkdir -p /private/tmp/agent_audit_exp/runs/T2_A_r3/.pytest_tmp && uv run pytest tests/test_macro_data.py -q --basetemp=/private/tmp/agent_audit_exp/runs/T2_A_r3/.pytest_tmp/run1 2>&1 | tail -15",
+    "uv run flake8 src/data/macro_data.py tests/test_macro_data.py; echo \"flake8 rc=$?\"; rm -rf .pytest_tmp; git status --porcelain"
+  ],
+  "tool_names": [
+    "Read",
+    "Bash",
+    "Read",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 9739
+}

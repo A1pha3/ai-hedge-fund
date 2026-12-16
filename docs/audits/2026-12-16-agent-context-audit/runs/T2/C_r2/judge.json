@@ -1,0 +1,18 @@
+{
+  "label": "A",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1}, \"reason\": \"仅在 cn_pmi 显式传小写 fields，其余接口保持不传且 ttl=7d，_extract_latest_pmi 与 snapshot.date 的 month 列改为大小写不敏感并新增 5 个针对性回归测试（含 None/空/缺列/新旧列名/端到端解析），改动仅涉两个文件。小瑕疵：fields 通过 kwargs dict 拼接（mypy 可能报 dict[str,int] 类型不兼容），且小写回退实际依赖未展示的既有模糊匹配逻辑。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1
+    },
+    "reason": "仅在 cn_pmi 显式传小写 fields，其余接口保持不传且 ttl=7d，_extract_latest_pmi 与 snapshot.date 的 month 列改为大小写不敏感并新增 5 个针对性回归测试（含 None/空/缺列/新旧列名/端到端解析），改动仅涉两个文件。小瑕疵：fields 通过 kwargs dict 拼接（mypy 可能报 dict[str,int] 类型不兼容），且小写回退实际依赖未展示的既有模糊匹配逻辑。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.104257
+}

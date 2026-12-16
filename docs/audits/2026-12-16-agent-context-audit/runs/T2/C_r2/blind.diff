@@ -1,0 +1,194 @@
+diff --git a/src/data/macro_data.py b/src/data/macro_data.py
+--- a/src/data/macro_data.py
++++ b/src/data/macro_data.py
+@@ -70,15 +70,23 @@ def _safe_float(value: Any, default: float | None = None) -> float | None:
+     return fv
+ 
+ 
+-def _fetch_macro_frame(pro: Any, api_name: str) -> pd.DataFrame | None:
++def _fetch_macro_frame(pro: Any, api_name: str, *, fields: str | None = None) -> pd.DataFrame | None:
+     """Fetch one macro indicator frame via the cached tushare call.
+ 
+     All six indicators (CPI/PPI/PMI/M2/社融/LPR) share the same shape: a single
+     ``_cached_tushare_dataframe_call`` with a 7-day ttl, returning ``None`` on any
+     failure so one broken endpoint never corrupts the rest of the snapshot.
++
++    ``fields`` is forwarded to tushare only when explicitly given.  Since
++    2026-10 ``cn_pmi`` renamed its columns to lowercase (``month,pmi010000,
++    pmi020100``); the SDK's built-in uppercase defaults then mismatch server-side
++    column names and the call fails, so PMI must pass ``fields`` explicitly.
+     """
+     try:
+-        return _cached_tushare_dataframe_call(pro, api_name, ttl=7 * 86400)
++        kwargs = {"ttl": 7 * 86400}
++        if fields is not None:
++            kwargs["fields"] = fields
++        return _cached_tushare_dataframe_call(pro, api_name, **kwargs)
+     except Exception as exc:
+         logger.debug("macro_data: %s 获取失败: %s", api_name, exc)
+         return None
+@@ -104,21 +112,21 @@ def _extract_latest_from_df(df: pd.DataFrame | None, value_col: str, date_col: s
+ def _extract_latest_pmi(df: pd.DataFrame | None) -> tuple[float | None, float | None]:
+     """从 PMI DataFrame 中分别提取制造业和非制造业 PMI。
+ 
+-    tushare cn_pmi 返回 tushare PMI 编码列名:
+-    - PMI010000 = 制造业 PMI
+-    - PMI020100 = 非制造业 PMI (商务活动指数)
+-    旧代码假设列名含 "make"/"service", 与实际编码列名不匹配 → 永远返回 None。
++    tushare cn_pmi 列名 (2026-10 起改为全小写):
++    - pmi010000 = 制造业 PMI
++    - pmi020100 = 非制造业 PMI (商务活动指数)
++    旧版本返回大写编码 ``PMI010000``/``PMI020100``; 两种都做大小写不敏感匹配。
+     """
+     if df is None or df.empty:
+         return None, None
+ 
+-    # tushare cn_pmi 实际列名 (PMI 编码体系) + 兼容旧假设
++    # tushare cn_pmi 实际列名 (PMI 编码体系, 大小写不敏感) + 兼容旧假设
+     mfg_candidates = ["PMI010000", "pmi_make", "manufacturing", "pmi"]
+     non_mfg_candidates = ["PMI020100", "pmi_service", "non_mfg", "non_manufacturing"]
+-    cols_lower = {c.lower(): c for c in df.columns}
++    cols_lower = {str(c).lower(): c for c in df.columns}
+ 
+     def _find_col(candidates: list[str]) -> str | None:
+-        # 先精确匹配 (PMI 编码大小写敏感), 再模糊匹配
++        # 先精确匹配, 再大小写不敏感匹配
+         for c in candidates:
+             if c in df.columns:
+                 return c
+@@ -130,8 +138,12 @@ def _extract_latest_pmi(df: pd.DataFrame | None) -> tuple[float | None, float |
+     mfg_col = _find_col(mfg_candidates)
+     non_mfg_col = _find_col(non_mfg_candidates)
+ 
+-    # cn_pmi 的日期列是大写 MONTH, 其他接口是小写 month
+-    date_col = "MONTH" if "MONTH" in df.columns else ("month" if "month" in df.columns else None)
++    # 日期列同样大小写不敏感: 新接口 ``month``, 旧接口 ``MONTH``
++    date_col = None
++    for col in df.columns:
++        if str(col).lower() == "month":
++            date_col = col
++            break
+     if date_col:
+         df_sorted = df.sort_values(date_col, ascending=False)
+     else:
+@@ -296,12 +308,19 @@ def fetch_macro_snapshot(*, use_cache: bool = True, as_of: str | None = None) ->
+ 
+     # 3. PMI (制造业 + 非制造业)
+     try:
+-        pmi_df = _filter_df_as_of(_fetch_macro_frame(pro, "cn_pmi"), as_of_m)
++        pmi_df = _filter_df_as_of(
++            _fetch_macro_frame(pro, "cn_pmi", fields="month,pmi010000,pmi020100"),
++            as_of_m,
++        )
+         mfg_pmi, non_mfg_pmi = _extract_latest_pmi(pmi_df)
+         snapshot.pmi_manufacturing = mfg_pmi
+         snapshot.pmi_non_manufacturing = non_mfg_pmi
+-        if not snapshot.date and pmi_df is not None and "month" in pmi_df.columns:
+-            snapshot.date = str(pmi_df.sort_values("month", ascending=False).iloc[0]["month"])
++        pmi_month_col = next(
++            (c for c in (pmi_df.columns if pmi_df is not None else []) if str(c).lower() == "month"),
++            None,
++        )
++        if not snapshot.date and pmi_month_col is not None:
++            snapshot.date = str(pmi_df.sort_values(pmi_month_col, ascending=False).iloc[0][pmi_month_col])
+     except Exception as exc:
+         logger.debug("macro_data: PMI 提取异常: %s", exc)
+ 
+diff --git a/tests/test_macro_data.py b/tests/test_macro_data.py
+--- a/tests/test_macro_data.py
++++ b/tests/test_macro_data.py
+@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
+ import pytest
+ 
+ from src.data.macro_data import (
++    _extract_latest_pmi,
+     compute_macro_regime,
+     fetch_macro_snapshot,
+     MacroSnapshot,
+@@ -473,6 +474,86 @@ class TestExtractLatestPMIEdgeCases:
+         assert snap.pmi_non_manufacturing == 53.2
+ 
+ 
++class TestPMILowercaseColumnsRegression:
++    """2026-10: tushare cn_pmi 列名改为全小写 ``month,pmi010000,pmi020100``。
++
++    Python SDK 未显式传 ``fields`` 时会下发内置大写默认列名, 服务端报列名不匹配
++    → PMI 永远为空。因此 cn_pmi 必须显式传小写 fields, 其余接口保持不传。
++    """
++
++    @patch("src.data.macro_data._get_pro")
++    def test_only_cn_pmi_passes_explicit_lowercase_fields(self, mock_get_pro):
++        mock_get_pro.return_value = MagicMock()
++
++        with patch("src.data.macro_data._cached_tushare_dataframe_call", return_value=None) as mock_call:
++            fetch_macro_snapshot()
++
++        calls = mock_call.call_args_list
++        pmi_calls = [c for c in calls if c.args[1] == "cn_pmi"]
++        assert len(pmi_calls) == 1
++        assert pmi_calls[0].kwargs["fields"] == "month,pmi010000,pmi020100"
++        assert pmi_calls[0].kwargs["ttl"] == 7 * 86400
++
++        other_calls = [c for c in calls if c.args[1] != "cn_pmi"]
++        assert other_calls
++        assert all("fields" not in c.kwargs for c in other_calls)
++        assert all(c.kwargs["ttl"] == 7 * 86400 for c in other_calls)
++
++    def test_extract_latest_pmi_lowercase_columns(self):
++        import pandas as pd
++
++        df = pd.DataFrame(
++            {
++                "month": ["202604", "202605"],
++                "pmi010000": [49.5, 50.8],
++                "pmi020100": [52.1, 53.2],
++            }
++        )
++        assert _extract_latest_pmi(df) == (50.8, 53.2)
++
++    def test_extract_latest_pmi_uppercase_legacy_columns(self):
++        import pandas as pd
++
++        df = pd.DataFrame(
++            {
++                "MONTH": ["202604", "202605"],
++                "PMI010000": [49.5, 50.8],
++                "PMI020100": [52.1, 53.2],
++            }
++        )
++        assert _extract_latest_pmi(df) == (50.8, 53.2)
++
++    def test_extract_latest_pmi_empty_or_missing_columns(self):
++        import pandas as pd
++
++        assert _extract_latest_pmi(None) == (None, None)
++        assert _extract_latest_pmi(pd.DataFrame()) == (None, None)
++        assert _extract_latest_pmi(pd.DataFrame({"month": ["202605"], "other": [1.0]})) == (None, None)
++
++    @patch("src.data.macro_data._get_pro")
++    def test_fetch_snapshot_parses_lowercase_pmi(self, mock_get_pro):
++        import pandas as pd
++
++        mock_get_pro.return_value = MagicMock()
++        pmi_df = pd.DataFrame(
++            {
++                "month": ["202604", "202605"],
++                "pmi010000": [49.5, 50.8],
++                "pmi020100": [52.1, 53.2],
++            }
++        )
++
++        def mock_cached_call(pro, api_name, **kwargs):
++            return pmi_df if api_name == "cn_pmi" else None
++
++        with patch("src.data.macro_data._cached_tushare_dataframe_call", side_effect=mock_cached_call):
++            snap = fetch_macro_snapshot()
++
++        assert snap.pmi_manufacturing == 50.8
++        assert snap.pmi_non_manufacturing == 53.2
++        assert snap.date == "202605"
++
++
+ # ---------------------------------------------------------------------------
+ # 12. R40 — as_of point-in-time filter (no look-ahead in backtest/replay)
+ # ---------------------------------------------------------------------------

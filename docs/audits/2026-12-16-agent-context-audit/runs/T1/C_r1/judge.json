@@ -1,0 +1,18 @@
+{
+  "label": "D",
+  "raw": "{\"score\": 10, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"按契约实现 price_history 预筛（缺文件或数据行数不足即剔除，整批缺失 fail-open），正确接入 _build_provisional_ranking 并在 note_eligible_tickers 前生效，边界警告内容完整；补充短历史/缺文件剔除、整批缺失及 move fail-open 及 eligible 集集成回归测试，仅改动两个目标ANU文件出游 cry\"}",
+  "parsed": {
+    "score": 10,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "按契约实现 price_history 预筛（缺文件或数据行数不足即剔除，整批缺失 fail-open），正确接入 _build_provisional_ranking 并在 note_eligible_tickers 前生效，边界警告内容完整；补充短历史/缺文件剔除、整批缺失及 move fail-open 及 eligible 集集成回归测试，仅改动两个目标ANU文件出游 cry"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.172782
+}

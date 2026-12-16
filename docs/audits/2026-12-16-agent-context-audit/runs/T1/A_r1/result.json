@@ -1,0 +1,17 @@
+{
+  "task": "T1",
+  "condition": "A",
+  "rep": 1,
+  "status": "timeout",
+  "error": "Command '['claude', '-p', '当前 `--auto` 在两种数据情况下整批被判为 degraded（display-only，跳过 PDF/推送/再平衡）：\\n(a) 新上市的次新股 `price_cache` 会话数少于 `FEATURE_POLICY_TABLE[\"price_history\"].min_usable_rows`，却进入技术阶段 eligible，把整批 `usable_rows_min` 拉到 policy 下限之下；\\n(b) 候选池中有票没有 `price_cache` 文件（如 000001、600941 等），却被计入 technical `requested`/`eligible` 却无法 `observed`，触发 `required_ticker_fingerprint_mismatch`；同时当整批候选都没有缓存文件时（单元测试/临时上下文）必须 fail-open 不能清空候选。\\n\\n请在 `src/screening/strategy_scorer.py` 中，在技术阶段声明 `note_eligible_tickers(\"price_history\", ...)` 之前过滤掉缺文件或历史不足的票：实现 `_filter_insufficient_history_candidates(candidates, *, price_cache_dir=None)`（`price_cache_dir` 可注入便于测试；行数只数表头外数据行；缺文件或少于阈值剔除；整批都缺文件时原样返回 fail-open；剔除时 logger.warning 说明原因含 ticker 与原因，不得静默缩小），并在 `_build_provisional_ranking` 中接入。补充回归测试（覆盖短历史/缺文件剔除、整批缺失 fail-open），保持既有测试通过。不要修改无关文件。\\n可用 `uv run pytest tests/screening/test_strategy_scorer.py -q` 验证。\\n', '--model', 'sonnet', '--settings', '/tmp/clean_claude_settings.json', '--setting-sources', 'project', '--append-system-prompt-file', '/tmp/agent_audit_exp/prompts/prompt_A.txt', '--output-format', 'stream-json', '--verbose', '--dangerously-skip-permissions', '--max-turns', '40']' timed out after 600 seconds",
+  "duration_sec": 600.0,
+  "cost_usd": null,
+  "num_turns": null,
+  "usage": {},
+  "result_text": "",
+  "num_tools": 0,
+  "opened": [],
+  "bash_commands": [],
+  "tool_names": [],
+  "diff_bytes": 8645
+}

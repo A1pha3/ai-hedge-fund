@@ -1,0 +1,18 @@
+{
+  "label": "I",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 3.5, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1.5}, \"reason\": \"正确实现过滤函数并接入技术阶段前，按表头外的数据行计数，缺文件或行数不足的票被剔除并 logger.warning 含 ticker 与原因，整批缺文件时 fail-open；测试覆盖短历史/缺文件、阈值边界、整批缺失、空列表与集成声明 FN。小瑕疵：过滤落在全体候选上，可能连带影响非技术策略候选；price_cache_dir 缺省硬编码 data/price_cache 依赖 ScoringFeatureStore 属性名匹配。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 3.5,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1.5
+    },
+    "reason": "正确实现过滤函数并接入技术阶段前，按表头外的数据行计数，缺文件或行数不足的票被剔除并 logger.warning 含 ticker 与原因，整批缺文件时 fail-open；测试覆盖短历史/缺文件、阈值边界、整批缺失、空列表与集成声明 FN。小瑕疵：过滤落在全体候选上，可能连带影响非技术策略候选；price_cache_dir 缺省硬编码 data/price_cache 依赖 ScoringFeatureStore 属性名匹配。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.14402299999999998
+}

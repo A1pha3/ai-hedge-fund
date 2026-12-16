@@ -1,0 +1,104 @@
+{
+  "task": "T2",
+  "condition": "B",
+  "rep": 1,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 592.2,
+  "cost_usd": 0.4354108,
+  "num_turns": 21,
+  "usage": {
+    "input_tokens": 74967,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 973184,
+    "output_tokens": 9084,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "修复完成，全绿。\n\n**`src/data/macro_data.py`**\n- `_fetch_macro_frame`：仅当 `api_name == \"cn_pmi\"` 时显式传 `fields=\"month,pmi010000,pmi020100\"`，其余五个接口不传，ttl 保持 7 天（`src/data/macro_data.py:73`）。`fields` 经 `**kwargs` 直达 `pro.cn_pmi(fields=...)`，缓存 key 也随之区分新旧口径。\n- `_extract_latest_pmi`：列名统一大小写不敏感，候选列改为小写 `pmi010000/pmi020100`（同时兼容旧大写编码与更旧的 `pmi_make/pmi_service` 假设）；日期列 `month`/`MONTH` 也大小写不敏感，仍按最新月份取行；空表或缺列返回 `(None, None)`（`src/data/macro_data.py:112`）。\n\n**`tests/test_macro_data.py`** 新增 `TestPMILowercaseSchema` 5 个回归测试：cn_pmi 必须带小写 fields 且其他接口不带（ttl 7 天）、小写列乱序取最新月、旧大写列兼容、None/空表/缺列返回 None、端到端 snapshot 填充。\n\n验证：`uv run pytest tests/test_macro_data.py -q` → 54 passed；连同 `test_macro_multi.py`、`test_pit_invariant_integration.py` 共 66 passed；flake8（max-line-length=420）干净。未改动无关文件。\n\n备注：本环境 pytest 默认 tmpdir 会撞上沙箱 broker 的 `EEXIST mkdir`（与被测代码无关），需 `--basetemp=/tmp/...` 指定全新目录才能跑；ruff 报的 `json` 未使用是测试文件既有问题，非本次改动。",
+  "num_tools": 20,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/tools/tushare_api.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+    }
+  ],
+  "bash_commands": [
+    "grep -n \"_cached_tushare_dataframe_call\" -A 40 /private/tmp/agent_audit_exp/runs/T2_B_r1/src/tools/tushare_api.py | head -80",
+    "grep -n \"_call_tushare_dataframe_api\" -A 30 /private/tmp/agent_audit_exp/runs/T2_B_r1/src/tools/tushare_api.py | head -60",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | tail -20",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | head -40",
+    "uv run pytest tests/test_macro_data.py -q --basetemp=/tmp/t2b_pytest_$$ 2>&1 | tail -15",
+    "uv run ruff check src/data/macro_data.py tests/test_macro_data.py 2>&1 | tail -20",
+    "git diff --stat && grep -n \"ruff\\|flake8\\|lint\" -A 8 /private/tmp/agent_audit_exp/runs/T2_B_r1/pyproject.toml | head -50",
+    "uv run flake8 --max-line-length=420 src/data/macro_data.py tests/test_macro_data.py 2>&1 | tail -20; echo \"rc=$?\"",
+    "git diff src/data/macro_data.py",
+    "grep -rn \"_extract_latest_pmi\\|_fetch_macro_frame\\|macro_data\" --include=*.py /private/tmp/agent_audit_exp/runs/T2_B_r1/src /private/tmp/agent_audit_exp/runs/T2_B_r1/tests | grep -v \"src/data/macro_data.py\\|tests/test_macro_data.py\" | head",
+    "grep -rn --include=\"*.py\" -e \"_extract_latest_pmi\" -e \"_fetch_macro_frame\" -e \"macro_data\" src tests | grep -v -e \"src/data/macro_data.py\" -e \"tests/test_macro_data.py\" | head -20",
+    "uv run pytest tests/test_macro_data.py tests/tools/test_macro_multi.py tests/backtesting/test_pit_invariant_integration.py -q --basetemp=/tmp/t2b_pytest_adj_$$ 2>&1 | tail -6"
+  ],
+  "tool_names": [
+    "Read",
+    "Read",
+    "Bash",
+    "Bash",
+    "Read",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 8066
+}

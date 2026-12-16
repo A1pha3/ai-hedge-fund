@@ -1,0 +1,18 @@
+{
+  "label": "C",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1}, \"reason\": \"根因修复到位：在 note_eligible_tickers 前按表头外数据行数过滤缺文件或历史不足的票，整批无缓存文件 fail-open，剔除时 logger.warning 含 ticker 与行数/原因，price_cache_dir 可注入；补充了短历史/缺文件/全缺失 fail-open 及接入位置的回归测试，仅改两个文件。小缺口：fail-open 仅覆盖零文件情形，全部文件存在但行数均不足仍会清空候选；默认路径硬编码 data/price_cache 且依赖 feature_store.price_cache_dir 属性名；测试未覆盖空列表/全短历史，辅助写入的假日期不合法（仅计数场景无影响）。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1
+    },
+    "reason": "根因修复到位：在 note_eligible_tickers 前按表头外数据行数过滤缺文件或历史不足的票，整批无缓存文件 fail-open，剔除时 logger.warning 含 ticker 与行数/原因，price_cache_dir 可注入；补充了短历史/缺文件/全缺失 fail-open 及接入位置的回归测试，仅改两个文件。小缺口：fail-open 仅覆盖零文件情形，全部文件存在但行数均不足仍会清空候选；默认路径硬编码 data/price_cache 且依赖 feature_store.price_cache_dir 属性名；测试未覆盖空列表/全短历史，辅助写入的假日期不合法（仅计数场景无影响）。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.18090699999999998
+}

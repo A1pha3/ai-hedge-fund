@@ -41,6 +41,8 @@ TIER1_EXPLICIT = [
     "skills/stock-top8/references/artifact-reading.md",
     "skills/stock-top8/references/final-doc-spec.md",
     "skills/stock-top8/references/trigger-examples.md",
+    "planInstitutionalMultiStrategyFramework.prompt.md",
+    "plan.md",
 ]
 
 TIER2_GLOBS = [
@@ -85,6 +87,8 @@ TIER1_META = {
     "skills/stock-top8/references/artifact-reading.md": ("skill_reference", "on_trigger", "ablate_then_trim"),
     "skills/stock-top8/references/final-doc-spec.md": ("skill_reference", "on_trigger", "ablate_then_trim"),
     "skills/stock-top8/references/trigger-examples.md": ("skill_reference", "on_trigger", "delete"),
+    "planInstitutionalMultiStrategyFramework.prompt.md": ("historical_prompt", "not_loaded", "delete"),
+    "plan.md": ("historical_plan", "not_loaded", "delete"),
 }
 
 
@@ -389,14 +393,14 @@ def write_outputs(record: dict, out_dir: Path) -> None:
             f"| `{f['path']}` | {f['bytes']:,} | {f['lines']} | {f['role']} | {f['load_mode']} | {f['disposition']} |"
         )
     lines.append("")
-    lines.append("## Tier 2/3 最大文件（默认不进入上下文）")
+    lines.append("## Tier 2/3 完整文件清单（默认不进入上下文）")
     lines.append("")
     lines.append("| 文件 | 字节 | 角色 | 处置 |")
     lines.append("|---|---:|---|---|")
-    for f in sorted([x for x in files if x["tier"] != "tier1_instruction_or_skill"], key=lambda x: -x["bytes"])[:40]:
+    for f in sorted([x for x in files if x["tier"] != "tier1_instruction_or_skill"], key=lambda x: (-x["bytes"], x["path"])):
         lines.append(f"| `{f['path']}` | {f['bytes']:,} | {f['role']} | {f['disposition']} |")
     lines.append("")
-    lines.append("完整文件清单与逐块理由见 `inventory.json` / `statements.csv`。")
+    lines.append("逐块分类与理由见 `statements.csv` / `inventory.json`。")
     (out_dir / "inventory.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

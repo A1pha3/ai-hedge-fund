@@ -1,0 +1,18 @@
+{
+  "label": "C",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1}, \"reason\": \"根因修到位：仅 cn_pmi 显式传 fields=\\\"month,pmi010000,pmi020100\\\"，其余五个接口不传 fields 且 7 天 ttl 保留；_extract_latest_pmi 统一 lowercase 映射，兼容新旧大小写列并按 month 排序取最新，空帧/缺列返回 (None,None)。测试覆盖小写、旧大写、混合大小写、空帧，并钉住 fields 仅对 cn_pmi（该条修复前必红）。小扣：仅一侧 PMI 列缺失时返回半结果而非 (None,None)，且全小写解析在旧代码的二次 lowercase 回退下本已通过，不构成严格回归；未测 month 缺失/NaN 排序路径。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1
+    },
+    "reason": "根因修到位：仅 cn_pmi 显式传 fields=\"month,pmi010000,pmi020100\"，其余五个接口不传 fields 且 7 天 ttl 保留；_extract_latest_pmi 统一 lowercase 映射，兼容新旧大小写列并按 month 排序取最新，空帧/缺列返回 (None,None)。测试覆盖小写、旧大写、混合大小写、空帧，并钉住 fields 仅对 cn_pmi（该条修复前必红）。小扣：仅一侧 PMI 列缺失时返回半结果而非 (None,None)，且全小写解析在旧代码的二次 lowercase 回退下本已通过，不构成严格回归；未测 month 缺失/NaN 排序路径。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.10380899999999998
+}

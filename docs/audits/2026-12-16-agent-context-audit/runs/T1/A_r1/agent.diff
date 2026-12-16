@@ -1,0 +1,202 @@
+diff --git a/src/screening/strategy_scorer.py b/src/screening/strategy_scorer.py
+index e0465222..f2218302 100644
+--- a/src/screening/strategy_scorer.py
++++ b/src/screening/strategy_scorer.py
+@@ -8,6 +8,7 @@ import math
+ import os
+ from collections import defaultdict
+ from datetime import datetime
++from pathlib import Path
+ from time import perf_counter
+ from typing import Any
+ 
+@@ -15,7 +16,8 @@ import pandas as pd
+ 
+ from src.screening.models import CandidateStock, StrategySignal
+ from src.screening.optional_feature_store import OptionalFeatureStore
+-from src.screening.scoring_feature_store import ScoringFeatureStore
++from src.screening.scoring_feature_quality import FEATURE_POLICY_TABLE
++from src.screening.scoring_feature_store import ScoringFeatureStore, _ticker6
+ from src.screening.strategy_scorer_fundamental import (
+     score_fundamental_strategy,
+     score_fundamental_strategy_from_metrics,
+@@ -184,6 +186,63 @@ def _initialize_score_batch_results(candidates: list[CandidateStock]) -> dict[st
+     }
+ 
+ 
++def _count_price_cache_data_rows(path: Path) -> int | None:
++    try:
++        with path.open("r", encoding="utf-8", errors="replace") as handle:
++            header = handle.readline()
++            if not header:
++                return 0
++            return sum(1 for line in handle if line.strip())
++    except OSError:
++        return None
++
++
++def _filter_insufficient_history_candidates(
++    candidates: list[CandidateStock],
++    *,
++    price_cache_dir: Path | str | None = None,
++) -> list[CandidateStock]:
++    """Drop candidates whose price history is missing or shorter than the policy floor.
++
++    The technical-stage ``price_history`` eligibility declaration drives the
++    feature-quality gate's ``usable_rows_min`` / full-coverage checks; letting
++    a fresh listing or a ticker with no cache file into that declaration makes
++    the whole batch fail closed (display-only). Filter before declaring.
++    """
++
++    if not candidates:
++        return candidates
++    cache_dir = Path(price_cache_dir) if price_cache_dir is not None else Path("data/price_cache")
++    min_rows = int(FEATURE_POLICY_TABLE["price_history"].min_usable_rows)
++    kept: list[CandidateStock] = []
++    dropped: list[tuple[CandidateStock, str]] = []
++    has_any_cache_file = False
++    for candidate in candidates:
++        path = cache_dir / f"{_ticker6(candidate.ticker)}.csv"
++        if not path.is_file():
++            dropped.append((candidate, f"price_cache file missing ({path})"))
++            continue
++        has_any_cache_file = True
++        rows = _count_price_cache_data_rows(path)
++        if rows is None:
++            dropped.append((candidate, f"price_cache unreadable ({path})"))
++            continue
++        if rows < min_rows:
++            dropped.append((candidate, f"price_history rows={rows} < min_usable_rows={min_rows}"))
++            continue
++        kept.append(candidate)
++    if not has_any_cache_file:
++        # Whole batch has no cache files (unit tests / transient context): fail open.
++        return candidates
++    for candidate, reason in dropped:
++        logger.warning(
++            "Excluding %s from technical price_history eligibility: %s",
++            candidate.ticker,
++            reason,
++        )
++    return kept
++
++
+ def _build_provisional_ranking(
+     candidates: list[CandidateStock],
+     trade_date: str,
+@@ -191,6 +250,10 @@ def _build_provisional_ranking(
+     feature_store: ScoringFeatureStore,
+ ) -> list[tuple[float, CandidateStock]]:
+     provisional_ranking: list[tuple[float, CandidateStock]] = []
++    candidates = _filter_insufficient_history_candidates(
++        candidates,
++        price_cache_dir=getattr(feature_store, "price_cache_dir", None),
++    )
+     technical_candidates = _rank_candidates_for_technical_stage(candidates)[:TECHNICAL_SCORE_MAX_CANDIDATES]
+     # price_history 的设计消费集是技术阶段子集 (池的 ~75%), 不是全池:
+     # 向质量门显式声明 eligible, 否则 full-eligible-coverage 校验按全池恒失败.
+diff --git a/tests/screening/test_strategy_scorer.py b/tests/screening/test_strategy_scorer.py
+index fa4385de..67aaf9c9 100644
+--- a/tests/screening/test_strategy_scorer.py
++++ b/tests/screening/test_strategy_scorer.py
+@@ -20,6 +20,7 @@ from src.screening.strategy_scorer import (
+     score_mean_reversion_strategy,
+     score_trend_strategy,
+ )
++from src.screening.strategy_scorer import _filter_insufficient_history_candidates
+ from src.screening.strategy_scorer_event_sentiment_helpers import (
+     _score_event_freshness,
+     _score_news_sentiment,
+@@ -2345,3 +2346,92 @@ def test_strategy_scorer_score_batch_has_no_direct_provider_calls() -> None:
+         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+     }
+     assert calls.isdisjoint(forbidden)
++
++
++def _write_price_cache(cache_dir, ticker: str, rows: int) -> None:
++    lines = ["date,open,high,low,close,volume"]
++    for index in range(rows):
++        lines.append(f"2026-01-{index + 1:02d},{10.0 + index * 0.01:.2f},10.2,9.8,10.1,1000")
++    (cache_dir / f"{ticker}.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
++
++
++def test_filter_insufficient_history_drops_short_history_and_missing_files(tmp_path, caplog) -> None:
++    cache_dir = tmp_path / "price_cache"
++    cache_dir.mkdir()
++    _write_price_cache(cache_dir, "000001", 60)
++    _write_price_cache(cache_dir, "000002", 5)
++    candidates = [_candidate("000001"), _candidate("000002"), _candidate("600941")]
++
++    caplog.set_level("WARNING")
++    kept = _filter_insufficient_history_candidates(candidates, price_cache_dir=cache_dir)
++
++    assert [candidate.ticker for candidate in kept] == ["000001"]
++    warning_messages = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
++    assert any("000002" in message and "rows=5" in message for message in warning_messages)
++    assert any("600941" in message and "missing" in message for message in warning_messages)
++
++
++def test_filter_threshold_counts_data_rows_and_excludes_header(tmp_path, caplog) -> None:
++    cache_dir = tmp_path / "price_cache"
++    cache_dir.mkdir()
++    _write_price_cache(cache_dir, "000001", 59)
++    _write_price_cache(cache_dir, "000002", 60)
++    candidates = [_candidate("000001"), _candidate("000002")]
++
++    caplog.set_level("WARNING")
++    kept = _filter_insufficient_history_candidates(candidates, price_cache_dir=cache_dir)
++
++    assert [candidate.ticker for candidate in kept] == ["000002"]
++    assert any("000001" in record.getMessage() and "rows=59" in record.getMessage() for record in caplog.records)
++
++
++def test_filter_all_missing_cache_files_fails_open(tmp_path) -> None:
++    cache_dir = tmp_path / "empty_price_cache"
++    cache_dir.mkdir()
++    candidates = [_candidate("000001"), _candidate("600941")]
++
++    kept = _filter_insufficient_history_candidates(candidates, price_cache_dir=cache_dir)
++
++    assert kept == candidates
++
++
++def test_filter_overrides_nothing_when_candidate_list_empty(tmp_path) -> None:
++    assert _filter_insufficient_history_candidates([], price_cache_dir=tmp_path) == []
++
++
++def test_provisional_ranking_declares_only_candidates_with_sufficient_history(tmp_path, monkeypatch) -> None:
++    cache_dir = tmp_path / "price_cache"
++    cache_dir.mkdir()
++    _write_price_cache(cache_dir, "000001", 80)
++    _write_price_cache(cache_dir, "000002", 10)
++    candidates = [_candidate("000001"), _candidate("000002"), _candidate("600941")]
++
++    class _Store:
++        price_cache_dir = cache_dir
++
++        def __init__(self) -> None:
++            self.eligible_calls: list[tuple[str, list[str]]] = []
++
++        def note_eligible_tickers(self, family: str, tickers: list[str]) -> None:
++            self.eligible_calls.append((family, list(tickers)))
++
++    store = _Store()
++    empty_signals = {
++        "trend": _signal(0, 0.0, completeness=0.0),
++        "mean_reversion": _signal(0, 0.0, completeness=0.0),
++        "fundamental": _signal(0, 0.0, completeness=0.0),
++        "event_sentiment": _signal(0, 0.0, completeness=0.0),
++    }
++    monkeypatch.setattr(
++        strategy_scorer_module,
++        "_compute_light_signals",
++        lambda candidate, trade_date, feature_store: (dict(empty_signals), pd.DataFrame()),
++    )
++    results = strategy_scorer_module._initialize_score_batch_results(candidates)
++
++    ranking = strategy_scorer_module._build_provisional_ranking(candidates, "20260708", results, store)
++
++    assert store.eligible_calls
++    assert store.eligible_calls[0][0] == "price_history"
++    assert store.eligible_calls[0][1] == ["000001"]
++    assert {candidate.ticker for _, candidate in ranking} == {"000001"}

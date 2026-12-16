@@ -1,0 +1,152 @@
+{
+  "task": "T1",
+  "condition": "C",
+  "rep": 1,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 487.2,
+  "cost_usd": 0.6295128000000001,
+  "num_turns": 36,
+  "usage": {
+    "input_tokens": 56936,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 1816704,
+    "output_tokens": 15230,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "已完成。\n\n**实现**（`src/screening/strategy_scorer.py`）\n- 新增 `_filter_insufficient_history_candidates(candidates, *, price_cache_dir=None)`（:187）：按 `_ticker6` 定位 `{ticker}.csv`，缺文件或表头外数据行数 < `FEATURE_POLICY_TABLE[\"price_history\"].min_usable_rows`（60）即剔除，并对每只被剔除的票 `logger.warning` 打出 ticker + 原因（缺文件 / 行数与阈值 / 不可读）；空白行不计；整批全缺文件时原样返回 fail-open。\n- 辅助 `_count_price_cache_data_rows`（:178）只数表头之外的非空行。\n- `_build_provisional_ranking`（:263-269）先对排名后的候选做这道预筛再截断到 `TECHNICAL_SCORE_MAX_CANDIDATES`，因此 `note_eligible_tickers(\"price_history\", ...)` 声明的 eligible 集只含真正可能有缓存、历史达标的票；被剔除的票仍由 `_append_unranked_candidates_to_provisional_ranking` 以未排名形式保留，不丢失。\n\n**回归测试**（`tests/screening/test_strategy_scorer.py`）\n- 短历史(59)/恰好达标(60)/缺文件剔除 + warning 内容断言（:2377）\n- 整批缺文件 fail-open（:2395）\n- `_build_provisional_ranking` 端到端：eligible 只剩可评分票，其余票仍在 ranking 中（:2411）\n\n**验证**：`uv run pytest tests/screening/test_strategy_scorer.py` 87 passed（本 worktree 的 pytest 临时根目录被沙箱 broker 拒绝，需加 `--basetemp`；属环境限制）。`ruff check` 通过。`tests/screening` 全量有 46 个失败，均集中在 `test_auto_pipeline_publication.py`（沙箱缺 dir_fd 支持）、`test_conviction_ranking.py`（本 worktree 无推荐数据）与 `test_strict_asof_features.py`，与本次改动无关。\n\n未修改其他文件。",
+  "num_tools": 35,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_quality.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_store.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_store.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+    }
+  ],
+  "bash_commands": [
+    "grep -n \"note_eligible_tickers\\|_build_provisional_ranking\\|FEATURE_POLICY_TABLE\\|price_cache\" src/screening/strategy_scorer.py | head -50",
+    "grep -rn \"FEATURE_POLICY_TABLE\" src/ | head -20; echo ---; grep -rn \"min_usable_rows\" src/ | head -20; echo ---; grep -rn \"price_cache\" src/ | head -30",
+    "grep -n \"def load_price_frame\\|price_cache\\|DATA_DIR\\|data_dir\\|Path(\" src/screening/scoring_feature_store.py | head -40",
+    "grep -n \"_build_provisional_ranking\\|note_eligible\\|price_cache_dir\\|ScoringFeatureStore(\" tests/screening/test_strategy_scorer.py | head -40; echo ---; wc -l tests/screening/test_strategy_scorer.py",
+    "ls data/price_cache 2>/dev/null | head -5; ls data/price_cache 2>/dev/null | wc -l; echo ---; ls data 2>/dev/null | head; echo ---; grep -rn \"chdir\\|price_cache\" tests/conftest.py tests/screening/conftest.py 2>/dev/null | head -20",
+    "sed -n 1,40p src/screening/scoring_feature_quality.py; echo ---; grep -rn \"strategy_scorer import\" src/screening/*.py | head",
+    "grep -n \"def _ticker6\" -A6 src/screening/scoring_feature_store.py",
+    "grep -n \"def _populate_sector_diffusion_metrics\" -A60 src/screening/strategy_scorer.py | head -80; echo ---; grep -n \"def _parse_trade_date\" -A12 src/screening/scoring_feature_store.py",
+    "sed -n 260,295p src/screening/scoring_feature_store.py",
+    "uv run pytest tests/screening/test_strategy_scorer.py -q 2>&1 | tail -20",
+    "uv run pytest tests/screening/test_strategy_scorer.py -q 2>&1 | head -60",
+    "uv run pytest tests/screening/test_strategy_scorer.py -q --basetemp=.pytest_tmp 2>&1 | tail -20",
+    "rm -rf .pytest_tmp && git status --porcelain && git diff --stat",
+    "git diff",
+    "uv run pytest tests/screening -q --basetemp=.pytest_tmp 2>&1 | tail -8; rm -rf .pytest_tmp",
+    "uv run pytest tests/screening/test_conviction_ranking.py::test_dispatcher_conviction_ranking_default_weights -q --basetemp=.pytest_tmp 2>&1 | tail -30; rm -rf .pytest_tmp",
+    "uv run pytest \"tests/screening/test_auto_pipeline_publication.py::test_temp_exclusive_create_failure_never_unlinks_preexisting_name\" -q --basetemp=.pytest_tmp 2>&1 | tail -25; rm -rf .pytest_tmp",
+    "uv run pytest tests/screening -q --basetemp=.pytest_tmp 2>&1 | grep '^FAILED' | sed 's/::.*//' | sort | uniq -c; rm -rf .pytest_tmp",
+    "grep -rn \"strategy_scorer\\|scoring_feature_quality\" tests/agent_contracts/ | head -20",
+    "grep -n \"\\[tool.ruff\\]\\|\\[tool.flake8\\]\\|line-length\\|max-line-length\" pyproject.toml setup.cfg tox.ini 2>/dev/null | head; echo ---; uv run ruff check src/screening/strategy_scorer.py tests/screening/test_strategy_scorer.py 2>&1 | tail -10",
+    "grep -n \"_count_price_cache_data_rows\\|def _filter_insufficient_history_candidates\\|ranked_candidates = _filter\" src/screening/strategy_scorer.py; grep -n \"def test_filter_insufficient\\|def test_build_provisional_ranking_declares\" tests/screening/test_strategy_scorer.py"
+  ],
+  "tool_names": [
+    "Bash",
+    "Read",
+    "Bash",
+    "Read",
+    "Bash",
+    "Read",
+    "Bash",
+    "Read",
+    "Read",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Read",
+    "Read",
+    "Bash",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Read",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 8602
+}

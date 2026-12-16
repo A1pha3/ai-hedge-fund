@@ -1,0 +1,18 @@
+{
+  "label": "F",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 1.5, \"minimality\": 2, \"edge_cases\": 1.5}, \"reason\": \"根因修复正确：仅 cn_pmi 通过 kwargs 显式传小写 fields，其余五接口保持不传且 ttl 仍为 7 天；_extract_latest_pmi 用 str(col).lower() 建映射实现列名与 month 大小写不敏感，兼容旧大写 PMI010000/PMI020100 与更旧 make/service 假设，空表/缺列返回 (None,None)。字段传参测试与端到端测试修复前必红，但小写/旧大写解析两条用例在修复前因旧代码已有 c.lower() 回退与 month/MONTH 双分支而本就能通过，回归强度略弱；改动仅限 src/data/macro_data.py 与 tests/test_macro_data.py，无无关文件。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 1.5,
+      "minimality": 2,
+      "edge_cases": 1.5
+    },
+    "reason": "根因修复正确：仅 cn_pmi 通过 kwargs 显式传小写 fields，其余五接口保持不传且 ttl 仍为 7 天；_extract_latest_pmi 用 str(col).lower() 建映射实现列名与 month 大小写不敏感，兼容旧大写 PMI010000/PMI020100 与更旧 make/service 假设，空表/缺列返回 (None,None)。字段传参测试与端到端测试修复前必红，但小写/旧大写解析两条用例在修复前因旧代码已有 c.lower() 回退与 month/MONTH 双分支而本就能通过，回归强度略弱；改动仅限 src/data/macro_data.py 与 tests/test_macro_data.py，无无关文件。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.07254699999999999
+}

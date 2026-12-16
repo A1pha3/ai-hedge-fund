@@ -1,0 +1,79 @@
+{
+  "task": "T2",
+  "condition": "B",
+  "rep": 2,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 335.3,
+  "cost_usd": 0.3511936,
+  "num_turns": 13,
+  "usage": {
+    "input_tokens": 85845,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 512768,
+    "output_tokens": 7695,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "修复完成，两处改动 + 回归测试，54 个测试全绿、flake8 干净。\n\n**`src/data/macro_data.py`**\n- `_fetch_macro_frame`（src/data/macro_data.py:73）：新增 `_PMI_FIELDS = \"month,pmi010000,pmi020100\"`，仅当 `api_name == \"cn_pmi\"` 时把 `fields` 加入调用参数；其余五个宏观接口仍只传 `ttl=7*86400`。异常仍按原逻辑降级为 `None`。\n- `_extract_latest_pmi`（src/data/macro_data.py:112）：列名匹配全部走 lowercase 映射，优先新全小写 `pmi010000`/`pmi020100`，同时兼容旧大写 `PMI010000`/`PMI020100` 与旧的 `pmi_make`/`pmi_service` 假设；日期列 `month`/`MONTH`/`date` 大小写不敏感，按最新月份取行；空帧或两个值列都缺失时提前返回 `(None, None)`。docstring 同步说明 2026-10 列名迁移。\n\n**`tests/test_macro_data.py`**\n- 新增 `TestPMIColumnMigration`（5 例）：新小写列按最新月解析、旧大写编码列、混合大小写列+`Month`、空/缺列返回 `(None, None)`、以及\"`fields` 只出现在 `cn_pmi` 且六个接口 ttl 均为 7 天\"的守卫。\n\n验证命令：`uv run pytest tests/test_macro_data.py -q --basetemp=<fresh>` → **54 passed**（默认 basetemp 因本机沙箱 broker 创建 `/private/var/folders/.../pytest-of-matrix` 报 EEXIST，与本次改动无关）。改动仅限这两个文件。",
+  "num_tools": 12,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/tests/test_macro_data.py"
+    }
+  ],
+  "bash_commands": [
+    "grep -n \"def _cached_tushare_dataframe_call\" -A 60 /private/tmp/agent_audit_exp/runs/T2_B_r2/src/tools/tushare_api.py",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | tail -20",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | head -60",
+    "uv run pytest tests/test_macro_data.py -q --basetemp=/tmp/macro_pytest_$$ 2>&1 | tail -20",
+    "git -C /private/tmp/agent_audit_exp/runs/T2_B_r2 status --short && git -C /private/tmp/agent_audit_exp/runs/T2_B_r2 diff --stat",
+    "uv run flake8 src/data/macro_data.py tests/test_macro_data.py 2>&1 | head -20; echo \"rc=$?\"",
+    "python3 - <<'EOF'\np = \"tests/test_macro_data.py\"\ns = open(p).read()\ns = s.rstrip(\"\\n\") + \"\\n\"\nopen(p, \"w\").write(s)\nEOF\nuv run flake8 src/data/macro_data.py tests/test_macro_data.py; echo \"flake8 rc=$?\"; uv run pytest tests/test_macro_data.py -q --basetemp=/tmp/macro_pytest_b 2>&1 | tail -3"
+  ],
+  "tool_names": [
+    "Read",
+    "Read",
+    "Bash",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 7787
+}

@@ -1,0 +1,77 @@
+{
+  "task": "T2",
+  "condition": "A",
+  "rep": 1,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 256.0,
+  "cost_usd": 1.9471712000000003,
+  "num_turns": 12,
+  "usage": {
+    "input_tokens": 487191,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 4567296,
+    "output_tokens": 5933,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "已完成修复，只改动了 `src/data/macro_data.py` 和 `tests/test_macro_data.py` 两个文件。\n\n**改动内容**\n\n1. **`cn_pmi` 显式 `fields`**（`src/data/macro_data.py:73`）\n   - 新增 `_MACRO_API_FIELDS = {\"cn_pmi\": \"month,pmi010000,pmi020100\"}`。\n   - `_fetch_macro_frame` 仅当 api 名命中该表时才向 `_cached_tushare_dataframe_call` 传 `fields=`；其余五个接口仍不传 fields，`ttl=7*86400` 不变（缓存键随之自然区分）。\n\n2. **`_extract_latest_pmi` 大小写不敏感**（`src/data/macro_data.py:104`）\n   - 抽出 `_find_column` 统一做「精确匹配 → 小写匹配」，制造业/非制造业编码列（`pmi010000`/`PMI010000`）与 `month`/`MONTH` 日期列都能命中。\n   - 日期列统一用 `_find_column([\"month\", \"date\"])` 定位后按最新行取值；空帧、或缺两个 PMI 列 → 返回 `(None, None)`。\n   - 顺带把 `fetch_macro_snapshot` 里 PMI 段给 `snapshot.date` 赋值的那行也改为同一大小写不敏感查找，避免旧大写 `MONTH` 形态下日期不落。\n\n3. **回归测试**（`tests/test_macro_data.py` 新增 `TestPmiLowerCaseColumns`，5 例）\n   - 小写列解析最新月；旧大写编码列仍可解析；空帧/`None`/缺列 → `(None, None)`；以及端到端断言 `cn_pmi` 恰好收到 `fields=\"month,pmi010000,pmi020100\"`、其余接口不含 `fields`、所有调用 `ttl == 7*86400`。\n\n**验证**\n- 本机 `uv run pytest tests/test_macro_data.py -q --basetemp=.pytest_tmp` → **54 passed**（既有 49 + 新增 5）。直接用你给的命令时，本沙箱下 pytest 创建 `/private/var/.../pytest-of-matrix` 被 sandbox broker shim 报 `EEXIST` 导致全部 setup error，是环境问题而非代码；加 `--basetemp` 后全绿。\n- `flake8 src/data/macro_data.py tests/test_macro_data.py` → 0 告警；`git status` 只有这两个文件被修改。",
+  "num_tools": 11,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+    }
+  ],
+  "bash_commands": [
+    "grep -n \"_cached_tushare_dataframe_call\" -A 40 src/tools/tushare_api.py | head -80",
+    "grep -n \"def _call_tushare_dataframe_api\" -A 40 src/tools/tushare_api.py",
+    "cat >> tests/test_macro_data.py <<'EOF'\n\n\n# ---------------------------------------------------------------------------\n# 13. 2026-10 cn_pmi 列名变更 — 显式 fields + 大小写不敏感解析\n# ---------------------------------------------------------------------------\n\n\nfrom src.data.macro_data import _extract_latest_pmi  # noqa: E402\n\n\nclass TestPmiLowerCaseColumns:\n    \"\"\"2026-10 起 tushare cn_pmi 返回全小写 month,pmi010000,pmi020100。\n\n    SDK 不传 fields 时下发内置大写默认列名, 服务端报列名不匹配 → PMI 永远为空。\n    因此 cn_pmi 必须显式传 fields, 且解析层对列名大小写不敏感。\n    \"\"\"\n\n    def test_lowercase_columns_parse_latest_month(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"month\": [\"202609\", \"202610\", \"202608\"],\n                \"pmi010000\": [49.8, 50.3, 49.1],\n                \"pmi020100\": [51.2, 52.4, 50.9],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.3, 52.4)\n\n    def test_uppercase_legacy_columns_still_parse(self):\n        import pandas as pd\n\n        df = pd.DataFrame(\n            {\n                \"MONTH\": [\"202609\", \"202610\"],\n                \"PMI010000\": [49.8, 50.3],\n                \"PMI020100\": [51.2, 52.4],\n            }\n        )\n        assert _extract_latest_pmi(df) == (50.3, 52.4)\n\n    def test_empty_frame_returns_none_none(self):\n        import pandas as pd\n\n        assert _extract_latest_pmi(pd.DataFrame()) == (None, None)\n        assert _extract_latest_pmi(None) == (None, None)\n\n    def test_missing_columns_returns_none_none(self):\n        import pandas as pd\n\n        df = pd.DataFrame({\"month\": [\"202610\"], \"unknown_col\": [50.0]})\n        assert _extract_latest_pmi(df) == (None, None)\n\n    @patch(\"src.data.macro_data._get_pro\")\n    def test_cn_pmi_passes_explicit_fields_only(self, mock_get_pro):\n        \"\"\"cn_pmi 显式传 fields; 其余五个接口不传 fields; ttl 恒为 7 天。\"\"\"\n        import pandas as pd\n\n        mock_get_pro.return_value = MagicMock()\n        calls: list[tuple[str, dict]] = []\n\n        def mock_cached_call(pro, api_name, **kwargs):\n            calls.append((api_name, kwargs))\n            if api_name == \"cn_pmi\":\n                return pd.DataFrame(\n                    {\n                        \"month\": [\"202610\"],\n                        \"pmi010000\": [50.3],\n                        \"pmi020100\": [52.4],\n                    }\n                )\n            return None\n\n        with patch(\"src.data.macro_data._cached_tushare_dataframe_call\", side_effect=mock_cached_call):\n            snap = fetch_macro_snapshot()\n\n        assert snap.pmi_manufacturing == 50.3\n        assert snap.pmi_non_manufacturing == 52.4\n        assert snap.date == \"202610\"\n\n        by_api = {name: kwargs for name, kwargs in calls}\n        assert by_api[\"cn_pmi\"][\"fields\"] == \"month,pmi010000,pmi020100\"\n        for api_name, kwargs in calls:\n            assert kwargs[\"ttl\"] == 7 * 86400\n            if api_name != \"cn_pmi\":\n                assert \"fields\" not in kwargs, api_name\nEOF\nuv run pytest tests/test_macro_data.py -q 2>&1 | tail -20",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | head -40",
+    "uv run pytest tests/test_macro_data.py -q --basetemp=.pytest_tmp 2>&1 | tail -25",
+    "rm -rf .pytest_tmp && uv run flake8 src/data/macro_data.py tests/test_macro_data.py; echo \"flake8 rc=$?\"; git status --porcelain"
+  ],
+  "tool_names": [
+    "Read",
+    "Read",
+    "Bash",
+    "Bash",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 8710
+}

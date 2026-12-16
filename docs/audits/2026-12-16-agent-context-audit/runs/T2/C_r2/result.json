@@ -1,0 +1,103 @@
+{
+  "task": "T2",
+  "condition": "C",
+  "rep": 2,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 196.1,
+  "cost_usd": 0.2795888,
+  "num_turns": 19,
+  "usage": {
+    "input_tokens": 43794,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 575104,
+    "output_tokens": 7698,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "修复完成，`tests/test_macro_data.py` 全绿（54 passed）。\n\n改动：\n\n- `src/data/macro_data.py:73` `_fetch_macro_frame` 增加可选 `fields` 参数，仅在显式传入时转发给 `_cached_tushare_dataframe_call`；ttl 仍为 7 天。\n- `src/data/macro_data.py:311` 仅 `cn_pmi` 显式传 `fields=\"month,pmi010000,pmi020100\"`，其余五个宏观接口保持不传 fields。\n- `src/data/macro_data.py:112` `_extract_latest_pmi` 对列名与日期列全部大小写不敏感：小写 `pmi010000/pmi020100` 与旧大写 `PMI010000/PMI020100` 均可解析，按最新 `month` 行返回；空表/缺列返回 `(None, None)`。\n- `snapshot.date` 的 PMI 月份回填同样改为大小写不敏感，避免旧大写 `MONTH` 数据丢失日期。\n\n新增 5 个回归测试（`tests/test_macro_data.py` `TestPMILowercaseColumnsRegression`）：仅 PMI 传 fields 且 ttl 不变、小写列解析、大写旧列兼容、空/缺列安全、端到端快照解析及日期。\n\n验证命令：`uv run pytest tests/test_macro_data.py -q --basetemp=/tmp/pytest-T2C-r2`（默认 basetemp 被环境 shim 的 `EEXIST` 干扰，非代码问题）。未提交 commit。",
+  "num_tools": 18,
+  "opened": [
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Read",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+    },
+    {
+      "tool": "Edit",
+      "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+    }
+  ],
+  "bash_commands": [
+    "grep -n \"pmi\\|PMI\" src/data/macro_data.py | head -60",
+    "wc -l src/data/macro_data.py tests/test_macro_data.py && ls tests | head -30",
+    "grep -n \"pmi\\|PMI\\|_cached_tushare_dataframe_call\\|fields\" tests/test_macro_data.py | head -80",
+    "grep -rn \"def _cached_tushare_dataframe_call\" -A 40 src/ | head -60",
+    "grep -n \"def _call_tushare_dataframe_api\" -A 45 src/tools/tushare_api.py",
+    "uv run pytest tests/test_macro_data.py -q 2>&1 | tail -20",
+    "uv run pytest tests/test_macro_data.py -q -x 2>&1 | tail -40",
+    "uv run pytest tests/test_macro_data.py -q --basetemp=/tmp/pytest-T2C-r2 2>&1 | tail -15",
+    "git diff --stat && git diff src/data/macro_data.py"
+  ],
+  "tool_names": [
+    "Bash",
+    "Bash",
+    "Read",
+    "Bash",
+    "Bash",
+    "Read",
+    "Bash",
+    "Read",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Edit",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 8059
+}

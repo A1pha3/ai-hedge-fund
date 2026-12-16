@@ -1,0 +1,73 @@
+{
+  "task": "T1",
+  "condition": "B",
+  "rep": 3,
+  "status": "ok",
+  "error": null,
+  "duration_sec": 235.6,
+  "cost_usd": 0.2645712,
+  "num_turns": 18,
+  "usage": {
+    "input_tokens": 36074,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 700416,
+    "output_tokens": 5234,
+    "output_tokens_details": {
+      "thinking_tokens": 0
+    },
+    "server_tool_use": {
+      "web_search_requests": 0,
+      "web_fetch_requests": 0
+    },
+    "service_tier": "standard",
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "inference_geo": "",
+    "iterations": [],
+    "speed": "standard"
+  },
+  "result_text": "已完成修改：\n\n- 在 `src/screening/strategy_scorer.py` 中新增 `_filter_insufficient_history_candidates(candidates, *, price_cache_dir=None)`：\n  - 用 `FEATURE_POLICY_TABLE[\"price_history\"].min_usable_rows` 判断股票历史行数是否达标，只统计数据行、不含表头；\n  - 缺文件或行数不足的股票会被剔除，同时 `logger.warning` 会记录 ticker 与具体原因；\n  - 整批候选都缺文件时 fail-open 原样返回；\n  - 该函数已接入 `_build_provisional_ranking`，并在调用 `note_eligible_tickers(\"price_history\", ...)` 之前完成过滤，并且优先使用 feature store 的 `price_cache_dir`。\n\n- 在 `tests/screening/test_strategy_scorer.py` 中补充 3 个回归测试：短历史或缺失文件被剔除、整批文件缺失时 fail-open、eligible 列表排除历史不足的候选。\n\n验证：`87 passed`（原有 84 + 新增 3）。注意随后一次测试是在沙箱 `tmp_path` 权限冲突下改用唯一 `--basetemp` 跑通的。",
+  "num_tools": 17,
+  "opened": [],
+  "bash_commands": [
+    "grep -n \"note_eligible_tickers\\|_build_provisional_ranking\\|min_usable_rows\\|price_cache\\|usable_rows_min\" src/screening/strategy_scorer.py | head -80",
+    "sed -n 1,260p src/screening/strategy_scorer.py",
+    "ls tests/screening/; ls src/screening/ | head -50",
+    "grep -rn \"FEATURE_POLICY_TABLE\\|required_ticker_fingerprint_mismatch\\|min_usable_rows\" src/screening/ | head -40; echo ---; grep -n \"price_cache_dir\\|def load_price_frame\\|price_cache\" src/screening/scoring_feature_store.py | head -40",
+    "grep -n \"note_eligible_tickers\\|requested\\|eligible\\|fingerprint\\|_build_provisional_ranking\\|price\" tests/screening/test_strategy_scorer.py | head -70",
+    "sed -n 70,130p src/screening/scoring_feature_quality.py; sed -n 530,600p src/screening/scoring_feature_quality.py; sed -n 380监理 2>/dev/null; sed -n 380,500p src/screening/scoring_feature_store.py",
+    "sed -n 2120,2340p tests/screening/test_strategy_scorer.py",
+    "grep -n \"def _ticker6\" -A10 src/screening/scoring_feature_store.py; sed -n 1,60p tests/screening/test_strategy_scorer.py; sed -n 680,760p src/screening/strategy_scorer.py",
+    "tail -80 tests/screening/test_strategy_scorer.py; grep -n \"def _build_provisional_ranking\\|_filter\" tests/screening/test_strategy_scorer.py src/screening/strategy_scorer.py; grep -n \"FEATURE_POLICY_TABLE\\|_ticker6\" src/screening/strategy_scorer.py src/screening/scoring_feature_quality.py | head",
+    "python - <<'EOF'\nfrom pathlib import Path\np=Path('src/screening/strategy_scorer.py')\ns=p.read_text()\ns=s.replace(\"from collections import defaultdict\\nfrom datetime import datetime\\nfrom time import perf_counter\\nfrom typing import Any\\n\", \"from collections import defaultdict\\nfrom datetime import datetime\\nfrom pathlib import Path\\nfrom time import perf_counter\\nfrom typing import Any\\n\")\ns=s.replace(\"from src.screening.scoring_feature_store import ScoringFeatureStore\\n\", \"from src.screening.scoring_feature_quality import FEATURE_POLICY_TABLE\\nfrom src.screening.scoring_feature_store import ScoringFeatureStore, _ticker6\\n\")\nold=\"\"\"def _build_provisional_ranking(\n    candidates: list[CandidateStock],\n    trade_date: str,\n    results: dict[str, dict[str, StrategySignal]],\n    feature_store: ScoringFeatureStore,\n) -> list[tuple[float, CandidateStock]]:\n    provisional_ranking: list[tuple[float, CandidateStock]] = []\n    technical_candidates = _rank_candidates_for_technical_stage(candidates)[:TECHNICAL_SCORE_MAX_CANDIDATES]\n\"\"\"\nnew=\"\"\"def _count_price_cache_data_rows(path: Path) -> int | None:\n    try:\n        with path.open(\"r\", encoding=\"utf-8\", errors=\"ignore\") as handle:\n            lines = [line for line in handle if line.strip()]\n    except OSError:\n        return None\n    return max(len(lines) - 1, 0)\n\n\ndef _filter_insufficient_history_candidates(\n    candidates: list[CandidateStock],\n    *,\n    price_cache_dir: Path | str | None = None,\n) -> list[CandidateStock]:\n    cache_dir = Path(price_cache_dir) if price_cache_dir is not None else Path(\"data/price_cache\")\n    min_rows = FEATURE_POLICY_TABLE[\"price_history\"].min_usable_rows\n    any_existing = False\n    kept: list[CandidateStock] = []\n    for candidate in candidates:\n        path = cache_dir / f\"{_ticker6(candidate.ticker)}.csv\"\n        if not path.exists():\n            logger.warning(\n                \"剔除 %s: price_cache 文件缺失 (%s), 不计入 technical eligible\",\n                candidate.ticker,\n                path,\n            )\n            continue\n        any_existing = True\n        rows = _count_price_cache_data_rows(path)\n        if rows is None or rows < min_rows:\n            logger.warning(\n                \"剔除 %s: price_cache 数据行不足 (%s < %s), 不计入 technical eligible\",\n                candidate.ticker,\n                rows,\n                min_rows,\n            )\n            continue\n        kept.append(candidate)\n    if not any_existing:\n        logger.warning(\n            \"price_cache 整批候选 %d 只均缺失文件, fail-open 保留原候选\",\n            len(candidates),\n        )\n        return list(candidates)\n    return kept\n\n\ndef _build_provisional_ranking(\n    candidates: list[CandidateStock],\n    trade_date: str,\n    results: dict[str, dict[str, StrategySignal]],\n    feature_store: ScoringFeatureStore,\n) -> list[tuple[float, CandidateStock]]:\n    provisional_ranking: list[tuple[float, CandidateStock]] = []\n    technical_candidates = _rank_candidates_for_technical_stage(candidates)[:TECHNICAL_SCORE_MAX_CANDIDATES]\n    technical_candidates = _filter_insufficient_history_candidates(\n        technical_candidates,\n        price_cache_dir=getattr(feature_store, \"price_cache_dir\", None),\n    )\n\"\"\"\nassert old in s\ns=s.replace(old,new)\np.write_text(s)\nEOF",
+    "ls data/price_cache 2>/dev/null | head -3; echo rc=$?; ls data 2>/dev/null | head",
+    "cat >> tests/screening/test_strategy_scorer.py <<'EOF'\n\n\n# ---------------------------------------------------------------------------\n# Insufficient price_cache history filtering before technical eligibility\n# ---------------------------------------------------------------------------\n\n\ndef _write_price_cache(path, rows: int) -> None:\n    lines = [\"date,open,close,high,low,volume\"]\n    lines.extend(f\"2026-01-{i % 28 + 1:02d},10,10,10,10,100\" for i in range(rows))\n    path.write_text(\"\\n\".join(lines) + \"\\n\", encoding=\"utf-8\")\n\n\ndef test_filter_insufficient_history_drops_missing_and_short_candidates(tmp_path, caplog) -> None:\n    from src.screening.strategy_scorer import _filter_insufficient_history_candidates\n\n    _write_price_cache(tmp_path / \"000001.csv\", 60)\n    _write_price_cache(tmp_path / \"000002.csv\", 59)\n    _write_price_cache(tmp_path / \"000003.csv\", 1)\n    candidates = [_candidate(\"000001\"), _candidate(\"000002\"), _candidate(\"000003\"), _candidate(\"000004\")]\n    with caplog.at_level(\"WARNING\"):\n        kept = _filter_insufficient_history_candidates(candidates, price_cache_dir=tmp_path)\n\n    assert [c.ticker for c in kept] == [\"000001\"]\n    messages = \"\\n\".join(record.getMessage() for record in caplog.records)\n    assert \"000002\" in messages and \"数据行不足\" in messages\n    assert \"000004\" in messages and \"文件缺失\" in messages\n\n\ndef test_filter_insufficient_history_fail_open_when_all_files_missing(tmp_path) -> None:\n    from src.screening.strategy_scorer import _filter_insufficient_history_candidates\n\n    candidates = [_candidate(\"000001\"), _candidate(\"000002\")]\n    kept = _filter_insufficient_history_candidates(candidates, price_cache_dir=tmp_path)\n\n    assert [c.ticker for c in kept] == [\"000001\", \"000002\"]\n\n\ndef test_build_provisional_ranking_excludes_short_history_from_price_history_eligible(tmp_path) -> None:\n    from src.screening.scoring_feature_store import ScoringFeatureStore\n\n    _write_price_cache(tmp_path / \"000001.csv\", 60)\n    _write_price_cache(tmp_path / \"000002.csv\", 59)\n    store = ScoringFeatureStore(\n        base lup_dir=tmp_path / \"feature_cache\",\n        price_cache_dir=tmp_path,\n        legacy_snapshot_dir=tmp_path / \"snapshots\",\n        lhb_cache_dir=tmp_path / \"lhb\",\n        fund_flow_cache_dir=tmp_path / \"fund_flow\",\n    )\n    eligible: list[list[str]] = []\n    store.note_eligible_tickers = lambda family, tickers: eligible.append(list(tickers))\n    candidates = [_candidate(\"000001\"), _candidate(\"000002\")]\n    results = strategy_scorer_module._initialize_score_batch_results(candidates)\n\n    strategy_scorer_module._build_provisional_ranking(candidates, \"20260708\", results, store)\n\n    assert eligible == [[\"000001\"]]\nEOF\nsed -i '' 's/base_dir=tmp_path \\/ \"feature_cache\",/x/' tests/screening/test_strategy_scorer.py\ngrep -n \"base_dir=tmp_path\\|lup_dir\" tests/screening/test_strategy_scorer.py",
+    "python - <<'EOF'\nfrom pathlib import Path\np=Path('tests/screening/test_strategy_scorer.py')\ns=p.read_text().replace('base lup_dir=tmp_path','base_dir=tmp_path')\np.write_text(s)\nEOF\nuv run pytest tests/screening/test_strategy_scorer.py -q 2>&1 | tail -20",
+    "uv run pytest tests/screening/test_strategy_scorer.py -q -x 2>&1 | head -40",
+    null,
+    "uv run pytest tests/screening/test_strategy_scorer.py -q --basetemp=\"/tmp/pytest-t1b-$$\" 2>&1 | tail -15",
+    "git status --short; git diff --stat"
+  ],
+  "tool_names": [
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash",
+    "Bash"
+  ],
+  "diff_bytes": 6466
+}

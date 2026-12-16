@@ -1,0 +1,224 @@
+diff --git a/src/screening/strategy_scorer.py b/src/screening/strategy_scorer.py
+index e0465222..7be87426 100644
+--- a/src/screening/strategy_scorer.py
++++ b/src/screening/strategy_scorer.py
+@@ -3,11 +3,13 @@
+ from __future__ import annotations
+ 
+ import concurrent.futures
++import csv
+ import logging
+ import math
+ import os
+ from collections import defaultdict
+ from datetime import datetime
++from pathlib import Path
+ from time import perf_counter
+ from typing import Any
+ 
+@@ -15,7 +17,8 @@ import pandas as pd
+ 
+ from src.screening.models import CandidateStock, StrategySignal
+ from src.screening.optional_feature_store import OptionalFeatureStore
+-from src.screening.scoring_feature_store import ScoringFeatureStore
++from src.screening.scoring_feature_quality import FEATURE_POLICY_TABLE
++from src.screening.scoring_feature_store import ScoringFeatureStore, _ticker6
+ from src.screening.strategy_scorer_fundamental import (
+     score_fundamental_strategy,
+     score_fundamental_strategy_from_metrics,
+@@ -172,6 +175,71 @@ def _technical_stage_ranking_key(candidate: CandidateStock) -> tuple[int, float,
+     )
+ 
+ 
++def _count_price_cache_data_rows(path: Path) -> int:
++    """数 price_cache CSV 的数据行 (表头之外; 空白行不计)."""
++    with path.open("r", encoding="utf-8-sig", newline="") as handle:
++        reader = csv.reader(handle)
++        if next(reader, None) is None:
++            return 0
++        return sum(1 for row in reader if any(cell.strip() for cell in row))
++
++
++def _filter_insufficient_history_candidates(
++    candidates: list[CandidateStock],
++    *,
++    price_cache_dir: Path | str | None = None,
++) -> list[CandidateStock]:
++    """剔除 price_cache 缺文件或历史行数不足的票.
++
++    技术阶段只有通过这道闸的票才会进入 ``note_eligible_tickers("price_history")``:
++    否则次新股 (bar 数低于 ``min_usable_rows``) 会把整批 ``usable_rows_min``
++    拉到 policy 下限之下, 缺文件的票则会拉出 requested/eligible 与 observed
++    的指纹错配, 两者都让整批判为 degraded.
++
++    整批都缺文件时 (单元测试/临时上下文) 原样返回 — 此时没有证据说明数据
++    真的缺失, 清空候选的破坏性远大于放行.
++    """
++
++    if not candidates:
++        return list(candidates)
++    cache_dir = Path(price_cache_dir) if price_cache_dir is not None else Path("data/price_cache")
++    min_rows = int(FEATURE_POLICY_TABLE["price_history"].min_usable_rows)
++
++    resolved: list[tuple[CandidateStock, str, Path]] = []
++    for candidate in candidates:
++        ticker = _ticker6(candidate.ticker)
++        resolved.append((candidate, ticker, cache_dir / f"{ticker}.csv"))
++    if not any(path.exists() for _, _, path in resolved):
++        return list(candidates)
++
++    kept: list[CandidateStock] = []
++    for candidate, ticker, path in resolved:
++        if not path.exists():
++            logger.warning(
++                "技术阶段剔除 %s: price_cache 缺少 %s (%s)",
++                ticker,
++                path.name,
++                path,
++            )
++            continue
++        try:
++            row_count = _count_price_cache_data_rows(path)
++        except (OSError, UnicodeDecodeError) as exc:
++            logger.warning("技术阶段剔除 %s: price_cache 不可读 (%s): %s", ticker, path, exc)
++            continue
++        if row_count < min_rows:
++            logger.warning(
++                "技术阶段剔除 %s: price_cache 仅 %d 行 < price_history min_usable_rows=%d (%s)",
++                ticker,
++                row_count,
++                min_rows,
++                path,
++            )
++            continue
++        kept.append(candidate)
++    return kept
++
++
+ def _initialize_score_batch_results(candidates: list[CandidateStock]) -> dict[str, dict[str, StrategySignal]]:
+     return {
+         candidate.ticker: {
+@@ -191,7 +259,14 @@ def _build_provisional_ranking(
+     feature_store: ScoringFeatureStore,
+ ) -> list[tuple[float, CandidateStock]]:
+     provisional_ranking: list[tuple[float, CandidateStock]] = []
+-    technical_candidates = _rank_candidates_for_technical_stage(candidates)[:TECHNICAL_SCORE_MAX_CANDIDATES]
++    ranked_candidates = _rank_candidates_for_technical_stage(candidates)
++    # 先剔除缺缓存/历史不足的票再截断, 让技术阶段用可评分票填满名额,
++    # 同时保证下面声明的 eligible 集与真正可 observed 的集一致.
++    ranked_candidates = _filter_insufficient_history_candidates(
++        ranked_candidates,
++        price_cache_dir=getattr(feature_store, "price_cache_dir", None),
++    )
++    technical_candidates = ranked_candidates[:TECHNICAL_SCORE_MAX_CANDIDATES]
+     # price_history 的设计消费集是技术阶段子集 (池的 ~75%), 不是全池:
+     # 向质量门显式声明 eligible, 否则 full-eligible-coverage 校验按全池恒失败.
+     feature_store.note_eligible_tickers(
+diff --git a/tests/screening/test_strategy_scorer.py b/tests/screening/test_strategy_scorer.py
+index fa4385de..5d8142f2 100644
+--- a/tests/screening/test_strategy_scorer.py
++++ b/tests/screening/test_strategy_scorer.py
+@@ -1,6 +1,8 @@
+ import importlib
++import logging
+ import os
+ from datetime import datetime
++from pathlib import Path
+ from zoneinfo import ZoneInfo
+ from unittest.mock import patch
+ 
+@@ -12,6 +14,7 @@ import src.screening.strategy_scorer_fundamental as fundamental_module
+ import src.screening.strategy_scorer_trend as trend_module
+ from src.data.models import CompanyNews, FinancialMetrics, InsiderTrade
+ from src.screening.models import CandidateStock, StrategySignal, SubFactor
++from src.screening.scoring_feature_store import ScoringFeatureStore
+ from src.screening.strategy_scorer import (
+     aggregate_sub_factors,
+     score_batch,
+@@ -2345,3 +2348,86 @@ def test_strategy_scorer_score_batch_has_no_direct_provider_calls() -> None:
+         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+     }
+     assert calls.isdisjoint(forbidden)
++
++
++# ---------------------------------------------------------------------------
++# price_history 技术阶段预筛: 缺缓存 / 历史行数不足的票不得进入 eligible 集.
++# ---------------------------------------------------------------------------
++
++
++def _write_price_cache(cache_dir: Path, ticker: str, rows: int) -> Path:
++    cache_dir.mkdir(parents=True, exist_ok=True)
++    dates = pd.date_range("2025-06-02", periods=rows, freq="B")
++    frame = pd.DataFrame(
++        {
++            "date": dates.strftime("%Y-%m-%d"),
++            "open": 10.0,
++            "close": 10.1,
++            "high": 10.5,
++            "low": 9.5,
++            "pct_change": 0.0,
++            "volume": 1000,
++        }
++    )
++    path = cache_dir / f"{ticker}.csv"
++    frame.to_csv(path, index=False)
++    return path
++
++
++def test_filter_insufficient_history_drops_short_and_missing(tmp_path, caplog) -> None:
++    cache_dir = tmp_path / "price_cache"
++    # 表头之外恰好 60 行 = min_usable_rows, 达标; 59 行不达标.
++    _write_price_cache(cache_dir, "000001", 60)
++    _write_price_cache(cache_dir, "000002", 59)
++    candidates = [_candidate("000001"), _candidate("000002"), _candidate("600941")]
++
++    with caplog.at_level(logging.WARNING, logger="src.screening.strategy_scorer"):
++        kept = strategy_scorer_module._filter_insufficient_history_candidates(
++            candidates, price_cache_dir=cache_dir
++        )
++
++    assert [candidate.ticker for candidate in kept] == ["000001"]
++    messages = " ".join(record.getMessage() for record in caplog.records)
++    assert "000002" in messages and "59" in messages
++    assert "600941" in messages and "缺" in messages
++
++
++def test_filter_insufficient_history_fails_open_when_batch_has_no_cache(tmp_path) -> None:
++    cache_dir = tmp_path / "price_cache"
++    cache_dir.mkdir()
++    candidates = [_candidate("000001"), _candidate("000002"), _candidate("600941")]
++
++    kept = strategy_scorer_module._filter_insufficient_history_candidates(
++        candidates, price_cache_dir=cache_dir
++    )
++
++    assert [candidate.ticker for candidate in kept] == [
++        "000001",
++        "000002",
++        "600941",
++    ]
++
++
++def test_build_provisional_ranking_declares_only_scoreable_history_eligible(tmp_path) -> None:
++    cache_dir = tmp_path / "price_cache"
++    _write_price_cache(cache_dir, "000001", 70)
++    _write_price_cache(cache_dir, "000002", 10)
++    # 600941 没有 price_cache 文件.
++    candidates = [_candidate("000001"), _candidate("000002"), _candidate("600941")]
++    store = ScoringFeatureStore(
++        base_dir=tmp_path / "feature_cache", price_cache_dir=cache_dir
++    )
++    results = strategy_scorer_module._initialize_score_batch_results(candidates)
++
++    ranking = strategy_scorer_module._build_provisional_ranking(
++        candidates, "20250901", results, store
++    )
++
++    assert store._quality.eligible["price_history"] == {"000001"}
++    # 被剔除的票仍以未排名形式留在 provisional ranking 中, 不静默丢失.
++    assert {candidate.ticker for _, candidate in ranking} == {
++        "000001",
++        "000002",
++        "600941",
++    }
++

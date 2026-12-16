@@ -1,0 +1,18 @@
+{
+  "label": "F",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 3, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"在技术阶段 eligible 声明前按 price_cache 文件与行数过滤，缺文件/短历史剔除并带 ticker+原因 warning，全缺则 fail-open，接入 _build_provisional_ranking 且仅影响准入不影响排序分，符合契约；测试覆盖阈值边界(60/59)、仅表头、缺文件、全缺 fail-open 以及 eligible 集成的回归断言，非空泛。小瑕疵：默认路径硬编码相对 data/price_cache，若评分存储无 price_cache_dir 属性则 getattr 回退为 None→修复在生产态可能静默失效；另依赖 scoring_feature_store 私有 _ticker6；过滤同时影响技术池其它家族的 eligible 声明（略超任务范围）。整体质量高。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 3,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "在技术阶段 eligible 声明前按 price_cache 文件与行数过滤，缺文件/短历史剔除并带 ticker+原因 warning，全缺则 fail-open，接入 _build_provisional_ranking 且仅影响准入不影响排序分，符合契约；测试覆盖阈值边界(60/59)、仅表头、缺文件、全缺 fail-open 以及 eligible 集成的回归断言，非空泛。小瑕疵：默认路径硬编码相对 data/price_cache，若评分存储无 price_cache_dir 属性则 getattr 回退为 None→修复在生产态可能静默失效；另依赖 scoring_feature_store 私有 _ticker6；过滤同时影响技术池其它家族的 eligible 声明（略超任务范围）。整体质量高。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.13132500000000003
+}

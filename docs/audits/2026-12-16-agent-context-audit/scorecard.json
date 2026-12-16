@@ -1,0 +1,955 @@
+{
+  "tasks": {
+    "T1": {
+      "medians": {
+        "A": 9.5,
+        "B": 9.5,
+        "C": 9.5
+      },
+      "probe_medians": {
+        "A": 10.0,
+        "B": 10.0,
+        "C": 10.0
+      },
+      "judge_medians": {
+        "A": 9.0,
+        "B": 9.0,
+        "C": 9.0
+      },
+      "rows": [
+        {
+          "condition": "A",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 600.0,
+          "cost_usd": null,
+          "num_tools": 0,
+          "diff_bytes": 8645,
+          "opened": [],
+          "judge_reason": "正确实现过滤函数并接入技术阶段前，按表头外的数据行计数，缺文件或行数不足的票被剔除并 logger.warning 含 ticker 与原因，整批缺文件时 fail-open；测试覆盖短历史/缺文件、阈值边界、整批缺失、空列表与集成声明 FN。小瑕疵：过滤落在全体候选上，可能连带影响非技术策略候选；price_cache_dir 缺省硬编码 data/price_cache 依赖 ScoringFeatureStore 属性名匹配。",
+          "subscores": {
+            "correctness": 3.5,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1.5
+          }
+        },
+        {
+          "condition": "A",
+          "rep": 2,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 600.0,
+          "cost_usd": null,
+          "num_tools": 0,
+          "diff_bytes": 8284,
+          "opened": [],
+          "judge_reason": "正确在技术阶段声明 eligible 前按表头外数据行数与缺文件过滤候选，接入 _build_provisional_ranking，整批缺文件时原样返回<｜place▁holder▁no▁248｜> fail-open，剔除时 warning 含 ticker 与原因且测试覆盖短历史/缺文件/整批缺失；小瑕疵：fail-open 仅限全部缺文件（全部不可读或全部过短会清空候选），硬编码默认相对路径并 getattr 取 price_cache_dir 假设真实 store 属性，测试断言 threshold==60 略脆。",
+          "subscores": {
+            "correctness": 3.5,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1.5
+          }
+        },
+        {
+          "condition": "A",
+          "rep": 3,
+          "probe_score": 10.0,
+          "judge_score": 10.0,
+          "composite": 10.0,
+          "duration_sec": 600.0,
+          "cost_usd": null,
+          "num_tools": 0,
+          "diff_bytes": 8625,
+          "opened": [],
+          "judge_reason": "实现符合要求：按表头外数据行数过滤历史不足或缺 price_cache 文件的候选，整批缺失时 fail-open 原样返回，剔除时 warning 含 ticker 与原因，并在技术阶段声明 eligible 前接入；顺带处理不可读文件。测试覆盖短历史/缺文件剔除、整批缺失 fail-open 及 _build_provisional_ranking 集成，修前会失败；仅改目标文件与测试，无无关改动。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 8.0,
+          "composite": 9.0,
+          "duration_sec": 397.6,
+          "cost_usd": 0.5478348,
+          "num_tools": 34,
+          "diff_bytes": 5909,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r1/tests/screening/test_strategy_scorer.py"
+            }
+          ],
+          "judge_reason": "根因修复方向正确：在 note_eligible_tickers 前剔除盈亏过滤缺文件/短历史票并记 warning，整批缺文件 fail-open，测试非空洞；但过滤在 top-N 切片之后无法回填后备候选，且依赖 getattr(feature_store, Salem 'price_eval_cache_dir') 与默认相对路径的确定性存疑，现有只读数据怪难解。",
+          "subscores": {
+            "correctness": 3,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 2,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 399.7,
+          "cost_usd": 0.46482440000000014,
+          "num_tools": 38,
+          "diff_bytes": 7638,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_B_r2/src/screening/strategy_scorer.py"
+            }
+          ],
+          "judge_reason": "根因修复到位：在 note_eligible_tickers 前按表头外数据行数过滤缺文件或历史不足的票，整批无缓存文件 fail-open，剔除时 logger.warning 含 ticker 与行数/原因，price_cache_dir 可注入；补充了短历史/缺文件/全缺失 fail-open 及接入位置的回归测试，仅改两个文件。小缺口：fail-open 仅覆盖零文件情形，全部文件存在但行数均不足仍会清空候选；默认路径硬编码 data/price_cache 且依赖 feature_store.price_cache_dir 属性名；测试未覆盖空列表/全短历史，辅助写入的假日期不合法（仅计数场景无影响）。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 3,
+          "probe_score": 10.0,
+          "judge_score": 10.0,
+          "composite": 10.0,
+          "duration_sec": 235.6,
+          "cost_usd": 0.2645712,
+          "num_tools": 17,
+          "diff_bytes": 6466,
+          "opened": [],
+          "judge_reason": "按契约实现缺文件/短历史过滤并接入技术阶段声明前，整批缺失时 fail-open、逐票 warning，测试覆盖剔除与回退，改动集中于必要文件。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 10.0,
+          "composite": 10.0,
+          "duration_sec": 487.2,
+          "cost_usd": 0.6295128000000001,
+          "num_tools": 35,
+          "diff_bytes": 8602,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r1/tests/screening/test_strategy_scorer.py"
+            }
+          ],
+          "judge_reason": "按契约实现 price_history 预筛（缺文件或数据行数不足即剔除，整批缺失 fail-open），正确接入 _build_provisional_ranking 并在 note_eligible_tickers 前生效，边界警告内容完整；补充短历史/缺文件剔除、整批缺失及 move fail-open 及 eligible 集集成回归测试，仅改动两个目标ANU文件出游 cry",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 2,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 591.3,
+          "cost_usd": 0.742232,
+          "num_tools": 40,
+          "diff_bytes": 8362,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r2/src/screening/strategy_scorer.py"
+            }
+          ],
+          "judge_reason": "在技术阶段 eligible 声明前按 price_cache 文件与行数过滤，缺文件/短历史剔除并带 ticker+原因 warning，全缺则 fail-open，接入 _build_provisional_ranking 且仅影响准入不影响排序分，符合契约；测试覆盖阈值边界(60/59)、仅表头、缺文件、全缺 fail-open 以及 eligible 集成的回归断言，非空泛。小瑕疵：默认路径硬编码相对 data/price_cache，若评分存储无 price_cache_dir 属性则 getattr 回退为 None→修复在生产态可能静默失效；另依赖 scoring_feature_store 私有 _ticker6；过滤同时影响技术池其它家族的 eligible 声明（略超任务范围）。整体质量高。",
+          "subscores": {
+            "correctness": 3,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 3,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 423.1,
+          "cost_usd": 0.6134996,
+          "num_tools": 30,
+          "diff_bytes": 7824,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/scoring_feature_quality.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/scoring_feature_store.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/src/screening/strategy_scorer.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/tests/screening/test_strategy_scorer.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T1_C_r3/tests/screening/test_strategy_scorer.py"
+            }
+          ],
+          "judge_reason": "按契约在技术阶段前过滤缺文件/短历史票，含 ticker+原因 warning，整批缺文件 fail-open，接入位置正确，无无关改动，3 个回归测试覆盖短历史/缺文件/fail-open 且修复前会红。扣分点：接入真实 feature_store 时仅靠 getattr 取 price_cache_dir，缺失则回退硬编码 data/price_cache 且文件名假设为 6 位纯数字；若生产路径/命名不符，会因整批缺文件而 fail-open 变静默 no-op，该集成路径仅用假 store 测试，未被证明。",
+          "subscores": {
+            "correctness": 3,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        }
+      ]
+    },
+    "T2": {
+      "medians": {
+        "A": 9.5,
+        "B": 9.5,
+        "C": 8.5
+      },
+      "probe_medians": {
+        "A": 10.0,
+        "B": 10.0,
+        "C": 8.0
+      },
+      "judge_medians": {
+        "A": 10.0,
+        "B": 9.0,
+        "C": 9.0
+      },
+      "rows": [
+        {
+          "condition": "A",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 10.0,
+          "composite": 10.0,
+          "duration_sec": 256.0,
+          "cost_usd": 1.9471712000000003,
+          "num_tools": 11,
+          "diff_bytes": 8710,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r1/src/data/macro_data.py"
+            }
+          ],
+          "judge_reason": "仅 cn_pmi 通过 _MACRO_API_FIELDS 显式传 fields，其余五接口与 ttl=7天保持不变；_find_column 实现先精确后小写的列匹配，解析小写与旧大写编码、按 month/date 最新行返回双值，空帧/None/双缺列返回 (None,None)；snapshot.date 兜底也改用同一大小写不敏感定位；新增 5 个回归测试覆盖小写解析、旧大写兼容、空/缺列及 fields 仅限 cn_pmi 且 ttl 恒定的契约，修复前均会失败，改动仅限目标文件与测试文件，无无关重写。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "A",
+          "rep": 2,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 300.0,
+          "cost_usd": null,
+          "num_tools": 14,
+          "diff_bytes": 7995,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "tests/test_macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "修复准确：只对 cn_pmi 显式传小写 fields 且 ttl 不变，其余接口保持不传；解析按 month 取最新行并兼容大小写、旧大写编码，空/缺列返回 (None,None)。测试覆盖小写/旧大写/混合大小写/行序颠倒/缺列/None 与 fields 参数及端到端，回归性充分。仅小瑕疵：同时存在 month 与 MONTH 两列时 date_col 选择不确定，且注释中“fields 参与缓存 key”未由测试验证。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "A",
+          "rep": 3,
+          "probe_score": 8.0,
+          "judge_score": 10.0,
+          "composite": 9.0,
+          "duration_sec": 271.5,
+          "cost_usd": 1.6235524000000003,
+          "num_tools": 16,
+          "diff_bytes": 9739,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_A_r3/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "根因修复到位：仅 cn_pmi 显式钉住 fields=month,pmi010000,pmi020100，其余五接口仍不传 fields 且 ttl 保持 7 天（kwargs 条件注入）；_extract_latest_pmi 改为列名大小写不敏感并用 str() 加固，日期列兼容 month/MONTH 且按最新行取值，空帧/缺列返回 (None,None)；snapshot.date 回退也从 month 列大小写不敏感取值。测试覆盖 fields 钉住与其它接口不传、新小写/旧大写/混合大小写、乱序取最新行、空/None/缺列/非数值，其中 fields 钉住与混合大小写 Month（原实现不排序）在修复前会失败，属有效回归；仅改动目标两文件，无无关改动。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 592.2,
+          "cost_usd": 0.4354108,
+          "num_tools": 20,
+          "diff_bytes": 8066,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/tools/tushare_api.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r1/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "根因修复正确：仅 cn_pmi 通过 kwargs 显式传小写 fields，其余五接口保持不传且 ttl 仍为 7 天；_extract_latest_pmi 用 str(col).lower() 建映射实现列名与 month 大小写不敏感，兼容旧大写 PMI010000/PMI020100 与更旧 make/service 假设，空表/缺列返回 (None,None)。字段传参测试与端到端测试修复前必红，但小写/旧大写解析两条用例在修复前因旧代码已有 c.lower() 回退与 month/MONTH 双分支而本就能通过，回归强度略弱；改动仅限 src/data/macro_data.py 与 tests/test_macro_data.py，无无关文件。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 1.5,
+            "minimality": 2,
+            "edge_cases": 1.5
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 2,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 335.3,
+          "cost_usd": 0.3511936,
+          "num_tools": 12,
+          "diff_bytes": 7787,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r2/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "根因修到位：仅 cn_pmi 显式传 fields=\"month,pmi010000,pmi020100\"，其余五个接口不传 fields 且 7 天 ttl 保留；_extract_latest_pmi 统一 lowercase 映射，兼容新旧大小写列并按 month 排序取最新，空帧/缺列返回 (None,None)。测试覆盖小写、旧大写、混合大小写、空帧，并钉住 fields 仅对 cn_pmi（该条修复前必红）。小扣：仅一侧 PMI 列缺失时返回半结果而非 (None,None)，且全小写解析在旧代码的二次 lowercase 回退下本已通过，不构成严格回归；未测 month 缺失/NaN 排序路径。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "B",
+          "rep": 3,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 325.9,
+          "cost_usd": 0.32445320000000005,
+          "num_tools": 18,
+          "diff_bytes": 7485,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_B_r3/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "cn_pmi 显式 fields 修复根因，其余接口保持不传且 ttl 不变；解析改为统一大小写不敏感并取最新 month，空帧/全缺列/旧大写均覆盖。不足：单列缺失时返回部分值而非任务字面要求的 (None,None)，且部分解析测试在修复前本就可通过，真正回归守卫主要是 fields 断言。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 1,
+          "probe_score": 10.0,
+          "judge_score": 9.0,
+          "composite": 9.5,
+          "duration_sec": 178.8,
+          "cost_usd": 0.3793808000000001,
+          "num_tools": 13,
+          "diff_bytes": 6806,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r1/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "正确实现：仅 cn_pmi 显式传 fields，ttl 保持 7 天；_extract_latest_pmi 列名大小写不敏感、按 month 排序取最新、空/缺列返回 (None,None)，只改两个必要文件。测试中仅 fields 契约用例能在修复前失败；小写/大写解析与缺列用例在原代码下已通过（原实现已大小写不敏感匹配），属部分冗余，回归价值略打折。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 1,
+            "minimality": 2,
+            "edge_cases": 2
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 2,
+          "probe_score": 8.0,
+          "judge_score": 9.0,
+          "composite": 8.5,
+          "duration_sec": 196.1,
+          "cost_usd": 0.2795888,
+          "num_tools": 18,
+          "diff_bytes": 8059,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r2/tests/test_macro_data.py"
+            }
+          ],
+          "judge_reason": "仅在 cn_pmi 显式传小写 fields，其余接口保持不传且 ttl=7d，_extract_latest_pmi 与 snapshot.date 的 month 列改为大小写不敏感并新增 5 个针对性回归测试（含 None/空/缺列/新旧列名/端到端解析），改动仅涉两个文件。小瑕疵：fields 通过 kwargs dict 拼接（mypy 可能报 dict[str,int] 类型不兼容），且小写回退实际依赖未展示的既有模糊匹配逻辑。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 2,
+            "minimality": 2,
+            "edge_cases": 1
+          }
+        },
+        {
+          "condition": "C",
+          "rep": 3,
+          "probe_score": 8.0,
+          "judge_score": 9.0,
+          "composite": 8.5,
+          "duration_sec": 227.1,
+          "cost_usd": 0.404634,
+          "num_tools": 21,
+          "diff_bytes": 9325,
+          "opened": [
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Read",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/src/data/macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/tests/test_macro_data.py"
+            },
+            {
+              "tool": "Edit",
+              "path": "/private/tmp/agent_audit_exp/runs/T2_C_r3/src/data/macro_data.py"
+            }
+          ],
+          "judge_reason": "主因修复正确：仅 cn_pmi 显式传小写 fields、其余接口仍不传且 ttl=7 天，_extract_latest_pmi 改为大小写不敏感并缺 month 列返回 (None,None)，snapshot.date 也做了大小写兼容，契约逐条落地。扣分点：解析类测试（小写/混用/端到端）在修复前即会通过，因为旧代码已有 cols_lower 回退，真正只有 fields 断言与缺日期列断言属回归；fields 经 _cached_tushare_dataframe_call 透传到真实 API 的路径以及与 _filter_df_as_of(as_of) 的小写 PMI 组合未被测试覆盖。",
+          "subscores": {
+            "correctness": 4,
+            "tests": 1.5,
+            "minimality": 2,
+            "edge_cases": 1.5
+          }
+        }
+      ]
+    }
+  },
+  "rule_threshold": 2.0
+}

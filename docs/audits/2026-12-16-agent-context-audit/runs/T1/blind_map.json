@@ -1,0 +1,38 @@
+{
+  "I": {
+    "condition": "A",
+    "rep": 1
+  },
+  "E": {
+    "condition": "A",
+    "rep": 2
+  },
+  "H": {
+    "condition": "A",
+    "rep": 3
+  },
+  "G": {
+    "condition": "B",
+    "rep": 1
+  },
+  "C": {
+    "condition": "B",
+    "rep": 2
+  },
+  "A": {
+    "condition": "B",
+    "rep": 3
+  },
+  "D": {
+    "condition": "C",
+    "rep": 1
+  },
+  "F": {
+    "condition": "C",
+    "rep": 2
+  },
+  "B": {
+    "condition": "C",
+    "rep": 3
+  }
+}

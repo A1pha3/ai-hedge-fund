@@ -1,0 +1,18 @@
+{
+  "label": "D",
+  "raw": "{\"score\": 10, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"仅 cn_pmi 通过 _MACRO_API_FIELDS 显式传 fields，其余五接口与 ttl=7天保持不变；_find_column 实现先精确后小写的列匹配，解析小写与旧大写编码、按 month/date 最新行返回双值，空帧/None/双缺列返回 (None,None)；snapshot.date 兜底也改用同一大小写不敏感定位；新增 5 个回归测试覆盖小写解析、旧大写兼容、空/缺列及 fields 仅限 cn_pmi 且 ttl 恒定的契约，修复前均会失败，改动仅限目标文件与测试文件，无无关重写。\"}",
+  "parsed": {
+    "score": 10,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "仅 cn_pmi 通过 _MACRO_API_FIELDS 显式传 fields，其余五接口与 ttl=7天保持不变；_find_column 实现先精确后小写的列匹配，解析小写与旧大写编码、按 month/date 最新行返回双值，空帧/None/双缺列返回 (None,None)；snapshot.date 兜底也改用同一大小写不敏感定位；新增 5 个回归测试覆盖小写解析、旧大写兼容、空/缺列及 fields 仅限 cn_pmi 且 ttl 恒定的契约，修复前均会失败，改动仅限目标文件与测试文件，无无关重写。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.061973999999999994
+}

@@ -1,0 +1,18 @@
+{
+  "label": "I",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 4, \"tests\": 1, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"正确实现：仅 cn_pmi 显式传 fields，ttl 保持 7 天；_extract_latest_pmi 列名大小写不敏感、按 month 排序取最新、空/缺列返回 (None,None)，只改两个必要文件。测试中仅 fields 契约用例能在修复前失败；小写/大写解析与缺列用例在原代码下已通过（原实现已大小写不敏感匹配），属部分冗余，回归价值略打折。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 4,
+      "tests": 1,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "正确实现：仅 cn_pmi 显式传 fields，ttl 保持 7 天；_extract_latest_pmi 列名大小写不敏感、按 month 排序取最新、空/缺列返回 (None,None)，只改两个必要文件。测试中仅 fields 契约用例能在修复前失败；小写/大写解析与缺列用例在原代码下已通过（原实现已大小写不敏感匹配），属部分冗余，回归价值略打折。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.047112
+}

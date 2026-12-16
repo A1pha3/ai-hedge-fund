@@ -1,0 +1,189 @@
+diff --git a/src/data/macro_data.py b/src/data/macro_data.py
+index 840a1af8..32a869c1 100644
+--- a/src/data/macro_data.py
++++ b/src/data/macro_data.py
+@@ -70,15 +70,27 @@ def _safe_float(value: Any, default: float | None = None) -> float | None:
+     return fv
+ 
+ 
++# 2026-10 起 tushare cn_pmi 的列名改为全小写。Python SDK 在未显式传 fields 时会
++# 下发其内置的大写默认列名 (PMI010000/PMI020100), 服务端直接返回列名不匹配错误
++# → PMI 永远为空。其余五个宏观接口不传 fields 仍然正常。
++_PMI_FIELDS = "month,pmi010000,pmi020100"
++
++
+ def _fetch_macro_frame(pro: Any, api_name: str) -> pd.DataFrame | None:
+     """Fetch one macro indicator frame via the cached tushare call.
+ 
+     All six indicators (CPI/PPI/PMI/M2/社融/LPR) share the same shape: a single
+     ``_cached_tushare_dataframe_call`` with a 7-day ttl, returning ``None`` on any
+     failure so one broken endpoint never corrupts the rest of the snapshot.
++
++    Only ``cn_pmi`` passes explicit ``fields``: the SDK's built-in defaults are the
++    stale uppercase column names and the server rejects them (see ``_PMI_FIELDS``).
+     """
++    kwargs: dict[str, Any] = {"ttl": 7 * 86400}
++    if api_name == "cn_pmi":
++        kwargs["fields"] = _PMI_FIELDS
+     try:
+-        return _cached_tushare_dataframe_call(pro, api_name, ttl=7 * 86400)
++        return _cached_tushare_dataframe_call(pro, api_name, **kwargs)
+     except Exception as exc:
+         logger.debug("macro_data: %s 获取失败: %s", api_name, exc)
+         return None
+@@ -104,42 +116,40 @@ def _extract_latest_from_df(df: pd.DataFrame | None, value_col: str, date_col: s
+ def _extract_latest_pmi(df: pd.DataFrame | None) -> tuple[float | None, float | None]:
+     """从 PMI DataFrame 中分别提取制造业和非制造业 PMI。
+ 
+-    tushare cn_pmi 返回 tushare PMI 编码列名:
+-    - PMI010000 = 制造业 PMI
+-    - PMI020100 = 非制造业 PMI (商务活动指数)
+-    旧代码假设列名含 "make"/"service", 与实际编码列名不匹配 → 永远返回 None。
++    tushare cn_pmi 的 PMI 编码列名:
++    - pmi010000 (旧版大写 PMI010000) = 制造业 PMI
++    - pmi020100 (旧版大写 PMI020100) = 非制造业 PMI (商务活动指数)
++
++    2026-10 起 tushare 把列名改成全小写, 因此列名匹配全部按 lowercase 进行,
++    同时兼容旧大写编码列与旧代码假设的 make/service 列名。取 ``month`` 最新一行。
++    空帧或缺列 → (None, None)。
+     """
+     if df is None or df.empty:
+         return None, None
+ 
+-    # tushare cn_pmi 实际列名 (PMI 编码体系) + 兼容旧假设
+-    mfg_candidates = ["PMI010000", "pmi_make", "manufacturing", "pmi"]
+-    non_mfg_candidates = ["PMI020100", "pmi_service", "non_mfg", "non_manufacturing"]
+-    cols_lower = {c.lower(): c for c in df.columns}
++    mfg_candidates = ["pmi010000", "pmi_make", "manufacturing", "pmi"]
++    non_mfg_candidates = ["pmi020100", "pmi_service", "non_mfg", "non_manufacturing"]
++    cols_lower = {str(c).lower(): c for c in df.columns}
+ 
+     def _find_col(candidates: list[str]) -> str | None:
+-        # 先精确匹配 (PMI 编码大小写敏感), 再模糊匹配
+         for c in candidates:
+-            if c in df.columns:
+-                return c
+-        for c in candidates:
+-            if c.lower() in cols_lower:
+-                return cols_lower[c.lower()]
++            actual = cols_lower.get(c.lower())
++            if actual is not None:
++                return actual
+         return None
+ 
+     mfg_col = _find_col(mfg_candidates)
+     non_mfg_col = _find_col(non_mfg_candidates)
++    if mfg_col is None and non_mfg_col is None:
++        return None, None
+ 
+-    # cn_pmi 的日期列是大写 MONTH, 其他接口是小写 month
+-    date_col = "MONTH" if "MONTH" in df.columns else ("month" if "month" in df.columns else None)
+-    if date_col:
+-        df_sorted = df.sort_values(date_col, ascending=False)
+-    else:
+-        df_sorted = df
++    # 日期列大小写不敏感 (旧版 cn_pmi 为 MONTH, 2026-10 起为 month)
++    date_col = cols_lower.get("month") or cols_lower.get("date")
++    df_sorted = df.sort_values(date_col, ascending=False) if date_col is not None else df
+     latest = df_sorted.iloc[0]
+ 
+-    mfg_val = _safe_float(latest[mfg_col]) if mfg_col and mfg_col in df.columns else None
+-    non_mfg_val = _safe_float(latest[non_mfg_col]) if non_mfg_col and non_mfg_col in df.columns else None
++    mfg_val = _safe_float(latest[mfg_col]) if mfg_col is not None else None
++    non_mfg_val = _safe_float(latest[non_mfg_col]) if non_mfg_col is not None else None
+     return mfg_val, non_mfg_val
+ 
+ 
+diff --git a/tests/test_macro_data.py b/tests/test_macro_data.py
+index 49057e20..d52004da 100644
+--- a/tests/test_macro_data.py
++++ b/tests/test_macro_data.py
+@@ -547,3 +547,88 @@ class TestFetchMacroSnapshotAsOf:
+             snap = fetch_macro_snapshot(as_of="2026-01-01")
+ 
+         assert snap.cpi_yoy is None
++
++
++# ---------------------------------------------------------------------------
++# 13. cn_pmi 2026-10 列名迁移 — 全小写 pmi010000 / pmi020100
++# ---------------------------------------------------------------------------
++
++
++class TestPMIColumnMigration:
++    """2026-10 起 tushare cn_pmi 列名全小写 (month,pmi010000,pmi020100), 且 SDK
++    未显式传 fields 时会下发过期的大写默认列名 → 服务端列名不匹配 → PMI 永远为空。
++
++    修复: 仅 cn_pmi 显式传 fields; 提取端对列名大小写不敏感, 同时兼容旧大写编码列。
++    """
++
++    def _call_with_pmi_df(self, pmi_df):
++        with patch("src.data.macro_data._cached_tushare_dataframe_call", side_effect=lambda pro, api_name, **kw: pmi_df if api_name == "cn_pmi" else None), patch("src.data.macro_data._get_pro", return_value=MagicMock()):
++            return fetch_macro_snapshot()
++
++    def test_parses_new_lowercase_columns_latest_month(self):
++        import pandas as pd
++
++        pmi_df = pd.DataFrame(
++            {
++                "month": ["202604", "202605", "202603"],
++                "pmi010000": [49.5, 50.8, 48.9],
++                "pmi020100": [52.1, 53.2, 51.7],
++            }
++        )
++        snap = self._call_with_pmi_df(pmi_df)
++        assert snap.pmi_manufacturing == 50.8
++        assert snap.pmi_non_manufacturing == 53.2
++
++    def test_parses_legacy_uppercase_columns(self):
++        import pandas as pd
++
++        pmi_df = pd.DataFrame(
++            {
++                "MONTH": ["202605", "202604"],
++                "PMI010000": [50.8, 49.5],
++                "PMI020100": [53.2, 52.1],
++            }
++        )
++        snap = self._call_with_pmi_df(pmi_df)
++        assert snap.pmi_manufacturing == 50.8
++        assert snap.pmi_non_manufacturing == 53.2
++
++    def test_mixed_case_columns_and_month(self):
++        import pandas as pd
++
++        pmi_df = pd.DataFrame(
++            {
++                "Month": ["202605", "202604"],
++                "Pmi010000": [50.8, 49.5],
++                "PMI020100": [53.2, 52.1],
++            }
++        )
++        snap = self._call_with_pmi_df(pmi_df)
++        assert snap.pmi_manufacturing == 50.8
++        assert snap.pmi_non_manufacturing == 53.2
++
++    def test_empty_and_missing_columns_yield_none(self):
++        import pandas as pd
++
++        from src.data.macro_data import _extract_latest_pmi
++
++        assert _extract_latest_pmi(None) == (None, None)
++        assert _extract_latest_pmi(pd.DataFrame()) == (None, None)
++        assert _extract_latest_pmi(pd.DataFrame({"month": ["202605"], "unknown_col": [50.0]})) == (None, None)
++
++    def test_pmi_fields_passed_only_for_cn_pmi(self):
++        calls: list[tuple[str, dict]] = []
++
++        def mock_cached_call(pro, api_name, **kwargs):
++            calls.append((api_name, kwargs))
++            return None
++
++        with patch("src.data.macro_data._cached_tushare_dataframe_call", side_effect=mock_cached_call), patch("src.data.macro_data._get_pro", return_value=MagicMock()):
++            fetch_macro_snapshot()
++
++        by_api = dict(calls)
++        assert by_api["cn_pmi"]["fields"] == "month,pmi010000,pmi020100"
++        for api_name in ("cn_cpi", "cn_ppi", "cn_m", "sf_month", "shibor_lpr"):
++            assert "fields" not in by_api[api_name], f"{api_name} 不应传 fields"
++        for api_name, kwargs in calls:
++            assert kwargs.get("ttl") == 7 * 86400, f"{api_name} ttl 应为 7 天"

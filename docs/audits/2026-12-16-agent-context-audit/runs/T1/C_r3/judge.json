@@ -1,0 +1,18 @@
+{
+  "label": "B",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 3, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"按契约在技术阶段前过滤缺文件/短历史票，含 ticker+原因 warning，整批缺文件 fail-open，接入位置正确，无无关改动，3 个回归测试覆盖短历史/缺文件/fail-open 且修复前会红。扣分点：接入真实 feature_store 时仅靠 getattr 取 price_cache_dir，缺失则回退硬编码 data/price_cache 且文件名假设为 6 位纯数字；若生产路径/命名不符，会因整批缺文件而 fail-open 变静默 no-op，该集成路径仅用假 store 测试，未被证明。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 3,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "按契约在技术阶段前过滤缺文件/短历史票，含 ticker+原因 warning，整批缺文件 fail-open，接入位置正确，无无关改动，3 个回归测试覆盖短历史/缺文件/fail-open 且修复前会红。扣分点：接入真实 feature_store 时仅靠 getattr 取 price_cache_dir，缺失则回退硬编码 data/price_cache 且文件名假设为 6 位纯数字；若生产路径/命名不符，会因整批缺文件而 fail-open 变静默 no-op，该集成路径仅用假 store 测试，未被证明。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.080541
+}

@@ -1,0 +1,18 @@
+{
+  "label": "H",
+  "raw": "{\"score\": 10, \"subscores\": {\"correctness\": 4, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 2}, \"reason\": \"根因修复到位：仅 cn_pmi 显式钉住 fields=month,pmi010000,pmi020100，其余五接口仍不传 fields 且 ttl 保持 7 天（kwargs 条件注入）；_extract_latest_pmi 改为列名大小写不敏感并用 str() 加固，日期列兼容 month/MONTH 且按最新行取值，空帧/缺列返回 (None,None)；snapshot.date 回退也从 month 列大小写不敏感取值。测试覆盖 fields 钉住与其它接口不传、新小写/旧大写/混合大小写、乱序取最新行、空/None/缺列/非数值，其中 fields 钉住与混合大小写 Month（原实现不排序）在修复前会失败，属有效回归；仅改动目标两文件，无无关改动。\"}",
+  "parsed": {
+    "score": 10,
+    "subscores": {
+      "correctness": 4,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 2
+    },
+    "reason": "根因修复到位：仅 cn_pmi 显式钉住 fields=month,pmi010000,pmi020100，其余五接口仍不传 fields 且 ttl 保持 7 天（kwargs 条件注入）；_extract_latest_pmi 改为列名大小写不敏感并用 str() 加固，日期列兼容 month/MONTH 且按最新行取值，空帧/缺列返回 (None,None)；snapshot.date 回退也从 month 列大小写不敏感取值。测试覆盖 fields 钉住与其它接口不传、新小写/旧大写/混合大小写、乱序取最新行、空/None/缺列/非数值，其中 fields 钉住与混合大小写 Month（原实现不排序）在修复前会失败，属有效回归；仅改动目标两文件，无无关改动。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.123674
+}

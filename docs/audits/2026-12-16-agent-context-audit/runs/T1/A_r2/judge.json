@@ -1,0 +1,18 @@
+{
+  "label": "E",
+  "raw": "{\"score\": 9, \"subscores\": {\"correctness\": 3.5, \"tests\": 2, \"minimality\": 2, \"edge_cases\": 1.5}, \"reason\": \"正确在技术阶段声明 eligible 前按表头外数据行数与缺文件过滤候选，接入 _build_provisional_ranking，整批缺文件时原样返回<｜place▁holder▁no▁248｜> fail-open，剔除时 warning 含 ticker 与原因且测试覆盖短历史/缺文件/整批缺失；小瑕疵：fail-open 仅限全部缺文件（全部不可读或全部过短会清空候选），硬编码默认相对路径并 getattr 取 price_cache_dir 假设真实 store 属性，测试断言 threshold==60 略脆。\"}",
+  "parsed": {
+    "score": 9,
+    "subscores": {
+      "correctness": 3.5,
+      "tests": 2,
+      "minimality": 2,
+      "edge_cases": 1.5
+    },
+    "reason": "正确在技术阶段声明 eligible 前按表头外数据行数与缺文件过滤候选，接入 _build_provisional_ranking，整批缺文件时原样返回<｜place▁holder▁no▁248｜> fail-open，剔除时 warning 含 ticker 与原因且测试覆盖短历史/缺文件/整批缺失；小瑕疵：fail-open 仅限全部缺文件（全部不可读或全部过短会清空候选），硬编码默认相对路径并 getattr 取 price_cache_dir 假设真实 store 属性，测试断言 threshold==60 略脆。"
+  },
+  "model": [
+    "claude-opus-5[1m]"
+  ],
+  "cost_usd": 0.17824500000000001
+}
