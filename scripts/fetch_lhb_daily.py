@@ -81,15 +81,22 @@ def load_calendar_sessions(calendar_path: Path) -> list[str]:
     return sorted(raw)
 
 
-def expected_session(calendar_path: Path, today: str) -> str:
-    """期望会话 = **今日之前的最近已完成交易日** (T-1 语义, 严格 < today)。
+def expected_session(
+    calendar_path: Path, today: str, *, include_today: bool = False
+) -> str:
+    """期望会话 = 今日之前的最近已完成交易日 (T-1 语义, 严格 < today)。
 
-    拉取面与仪表共用此语义: 研究保证是「今晨睁眼有 T-1 数据」; 且续传只碰
-    已完结会话 — 当日 18:30 时 tushare 可能尚未发布今日榜, 若把今日当期望,
-    空返回会误落表头空文件 (已尝试标记), 数据晚到后该日被幂等跳过, 永久缺失。
+    默认 (include_today=False) 供仪表/手动晨间运行: 研究保证是「今晨睁眼有
+    T-1 数据」; 续传只碰已完结会话。18:30 研究刷新显式传 include_today=True
+    (R323 C1): R64 已实证当日龙虎榜 ~18:00 发布、决策截断 23:00 前合法入窗 —
+    当日为交易日时以今日为期望; 当日为非交易日 (周末/假日) 回退最近已完成会话。
+    空返回仍落表头空 marker 并被 R234 frontier 次夜复探, 不会永久缺失。
     """
     sessions = load_calendar_sessions(calendar_path)
-    covered = [s for s in sessions if s < today]
+    if include_today:
+        covered = [s for s in sessions if s <= today]
+    else:
+        covered = [s for s in sessions if s < today]
     if not covered:
         raise LhbFetchError("no_session_before_today", {"today": today})
     expected = covered[-1]
@@ -116,6 +123,7 @@ def run_fetch(
     fetch_fn,
     rate_sleep: float = 0.2,
     start: str | None = None,
+    include_today: bool = False,
 ) -> dict:
     """续传主循环。fetch_fn(trade_date) -> DataFrame | None (hermetic 注入点)。
 
@@ -127,7 +135,9 @@ def run_fetch(
         raise LhbFetchError("invalid_today", {"today": today})
     if start is not None and not (len(start) == 8 and start.isdigit()):
         raise LhbFetchError("invalid_start", {"start": start})
-    expected = expected_session(calendar_path, today)
+    expected = expected_session(
+        calendar_path, today, include_today=include_today
+    )
     cache_dir.mkdir(parents=True, exist_ok=True)
     cached = _cached_sessions(cache_dir)
     # R234: 表头空 marker (已尝试标记) 不算数据 — marker 顶替真数据会让
@@ -187,6 +197,10 @@ def main() -> int:
     parser.add_argument("--rate-sleep", type=float, default=0.2)
     parser.add_argument("--start", default=None,
                         help="有界回补窗起点 (YYYYMMDD, 含); 默认从最新缓存追平")
+    parser.add_argument(
+        "--include-today", action="store_true",
+        help="期望会话包含今日 (18:30 研究刷新用; 默认严格 T-1)",
+    )
     args = parser.parse_args()
 
     from src.tools.tushare_api import _get_pro
@@ -200,6 +214,7 @@ def main() -> int:
             fetch_fn=lambda d: pro.top_inst(trade_date=d),
             rate_sleep=args.rate_sleep,
             start=args.start,
+            include_today=args.include_today,
         )
     except LhbFetchError as exc:
         print(json.dumps({"ok": False, "code": exc.code, "details": exc.details},

@@ -10,7 +10,8 @@
 #                  后复牌日 flow 无人补的 chronic 缺口当夜收敛; 超 30 交易日大窗
 #                  类型化拒绝留人工)
 #   3. lhb       — 龙虎榜续传 (scripts/fetch_lhb_daily.py; 修复旧 except:pass 静默
-#                  死亡 — 2026-07-07 起停更 53 天)
+#                  死亡 — 2026-07-07 起停更 53 天; R323 C1 --include-today 当日榜
+#                  ~18:00 已发布 (R64 实证) 当夜落盘, 补齐晨间 T-1)
 #   4. court     — court 事件表重建 (scripts/btst_court_build.py, 纯本地 raw,
 #                  指纹幂等; R72: 无自动化则 bench 重评触发器永不到期)
 #   5. freshness — 新鲜度门 (scripts/research_freshness.py 只读仪表; 六数据集
@@ -100,7 +101,7 @@ fi
 
 # ---- 阶段 3: 龙虎榜续传 (期望会话锚定今日) ----
 echo "[$(date '+%F %T')] [research-refresh] === 阶段 lhb: 龙虎榜续传 ==="
-OUT=$("$PY" "$LHB_FETCH" --today "$TODAY" 2>&1)
+OUT=$("$PY" "$LHB_FETCH" --today "$TODAY" --include-today 2>&1)
 rc=$?
 printf '%s\n' "$OUT" | tail -5
 if [ "$rc" -eq 0 ]; then

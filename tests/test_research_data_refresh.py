@@ -65,6 +65,16 @@ def test_expected_session_picks_last_completed_before_today(tmp_path: Path) -> N
     assert expected_session(cal, "20260102") == "20260101"
 
 
+def test_expected_session_include_today_includes_trading_day_and_falls_back(tmp_path: Path) -> None:
+    cal = _write_calendar(tmp_path, CAL)
+    # R323 C1: 18:30 研究刷新显式请求当日榜; 非交易日回退最近已完成会话
+    assert expected_session(cal, "20260105", include_today=True) == "20260105"
+    assert expected_session(cal, "20260104", include_today=True) == "20260103"
+    assert expected_session(cal, "20260102", include_today=True) == "20260102"
+    # 默认 (仪表/手动晨间) 严格 T-1 语义不变
+    assert expected_session(cal, "20260105") == "20260103"
+
+
 def test_expected_session_rejects_missing_or_stale_calendar(tmp_path: Path) -> None:
     with pytest.raises(LhbFetchError) as ei:
         expected_session(tmp_path / "absent.json", "20260105")
@@ -119,6 +129,58 @@ def test_run_fetch_catches_up_idempotent_and_empty_days(tmp_path: Path) -> None:
     assert calls == ["20260103"]
     assert replay["fetched"] == []
     assert replay["empty_days"] == ["20260103"]
+
+
+def test_run_fetch_include_today_fetches_same_session_only_when_requested(tmp_path: Path) -> None:
+    cal = _write_calendar(tmp_path, CAL)
+    cache = tmp_path / "lhb_cache"
+    cache.mkdir()
+    calls: list[str] = []
+
+    def fetch_fn(session: str):
+        calls.append(session)
+        return _lhb_frame(session)
+
+    default = run_fetch(cache_dir=cache, calendar_path=cal, today="20260103",
+                        fetch_fn=fetch_fn, rate_sleep=0)
+    assert default["expected_session"] == "20260102"
+    assert calls == ["20260101", "20260102"]
+    assert not (cache / "20260103.csv").exists()
+
+    calls.clear()
+    included = run_fetch(cache_dir=cache, calendar_path=cal, today="20260103",
+                         fetch_fn=fetch_fn, rate_sleep=0, include_today=True)
+    assert included["expected_session"] == "20260103"
+    assert calls == ["20260103"]
+    assert (cache / "20260103.csv").is_file()
+
+
+def test_run_fetch_include_today_empty_days_mark_and_reprobe(tmp_path: Path) -> None:
+    cal = _write_calendar(tmp_path, CAL)
+    cache = tmp_path / "lhb_cache"
+    cache.mkdir()
+    for session in ("20260101", "20260102", "20260103"):
+        _lhb_frame(session).to_csv(cache / f"{session}.csv", index=False)
+    calls: list[str] = []
+    returns: list[object] = [None, _lhb_frame("20260105")]
+
+    def fetch_fn(session: str):
+        calls.append(session)
+        return returns.pop(0)
+
+    first = run_fetch(cache_dir=cache, calendar_path=cal, today="20260105",
+                      fetch_fn=fetch_fn, rate_sleep=0, include_today=True)
+    assert calls == ["20260105"]
+    assert first["empty_days"] == ["20260105"]
+    assert is_lhb_marker_file(cache / "20260105.csv")
+
+    # R234 frontier 复探: 当日 marker 不冒充真实数据, 次日/重跑会再次尝试
+    calls.clear()
+    second = run_fetch(cache_dir=cache, calendar_path=cal, today="20260105",
+                       fetch_fn=fetch_fn, rate_sleep=0, include_today=True)
+    assert calls == ["20260105"]
+    assert second["fetched"] == ["20260105"]
+    assert not is_lhb_marker_file(cache / "20260105.csv")
 
 
 def test_run_fetch_types_api_failure_never_silent(tmp_path: Path) -> None:
@@ -276,7 +338,7 @@ def test_refresh_all_stages_ok_in_order(refresh_repo: Path) -> None:
     assert invocations[1].startswith("flow_backfill_dummy ") or "/flow_backfill_dummy " in invocations[1]
     assert invocations[1].endswith("--execute")
     assert invocations[2].startswith("lhb_fetch_dummy ") or "/lhb_fetch_dummy " in invocations[2]
-    assert invocations[2].endswith("--today 20260105")
+    assert invocations[2].endswith("--today 20260105 --include-today")
     assert "court_build_dummy" in invocations[3]
     assert "freshness_dummy" in invocations[4]
 
