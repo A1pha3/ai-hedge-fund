@@ -369,15 +369,25 @@ def _verify_settlements(
                 " exits",
                 arm=arm,
             )
-        for item in items:
-            if item.get("exit_session") != exit_session:
-                raise SettlementPreflightError(
-                    "settlement_shape_unexpected",
-                    "a settlement exited at an unexpected session",
-                    arm=arm,
-                    expected=exit_session,
-                    actual=item.get("exit_session"),
-                )
+        # R322 C1: evidence 枚举全量 CLOSED lot (R307 取证), 生产 root 在
+        # 历史真实结算后副本必然携带旧 lot; 只核验本次预演退出会话窗口内的
+        # lot, 但过滤后为空仍 fail-closed (不用历史 lot 冒充预演成功)。
+        scoped_items = [
+            item for item in items if item.get("exit_session") == exit_session
+        ]
+        if not scoped_items:
+            raise SettlementPreflightError(
+                "settlement_shape_unexpected",
+                f"arm {arm} settled no CLOSED lot at the rehearsed exit"
+                " session — historical settlements do not prove the"
+                " rehearsal exit",
+                arm=arm,
+                expected=exit_session,
+                actual_exit_sessions=sorted(
+                    {str(item.get("exit_session")) for item in items}
+                ),
+            )
+        for item in scoped_items:
             if item.get("proceeds_cents", 0) <= 0 or item.get(
                 "quantity_units", 0
             ) <= 0:
@@ -395,7 +405,7 @@ def _verify_settlements(
                     arm=arm,
                     item=item,
                 )
-        report[arm] = items
+        report[arm] = scoped_items
     symmetry = (settlements.get("paired_symmetry") or {}).get("status")
     if symmetry != "ok":
         raise SettlementPreflightError(

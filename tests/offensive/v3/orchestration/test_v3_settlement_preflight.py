@@ -168,6 +168,7 @@ def _canned_evidence(
     proceeds_cents: int = 327_000,
     exit_fees_cents: int | None = 500,
     paired_symmetry: str = "ok",
+    prior_settlements: list[dict] | None = None,
 ):
     """collect_evidence 的 canned 替身 (预检面 / 结算面两次调用按 root 分派)。"""
     obligation = {
@@ -212,15 +213,17 @@ def _canned_evidence(
                     "paired_symmetry": {"status": "ok"},
                 },
             }
+        prior = [dict(item) for item in (prior_settlements or [])]
         arms_payload = {
             arm: {
                 "status": (
                     "ok"
-                    if settlements_status == "ok" and per_arm_closed_lots
+                    if settlements_status == "ok"
+                    and (per_arm_closed_lots or prior)
                     else settlements_status
                 ),
-                "closed_lots": per_arm_closed_lots,
-                "settlements": [dict(settlement)] * per_arm_closed_lots,
+                "closed_lots": per_arm_closed_lots + len(prior),
+                "settlements": [dict(settlement)] * per_arm_closed_lots + prior,
             }
             for arm in ("champion", "challenger")
         }
@@ -587,6 +590,72 @@ class TestSettlementVerification:
         assert rc == 3
         assert payload["ok"] is False
         assert payload["code"] == "settlement_shape_unexpected"
+
+    def test_historical_closed_lots_are_out_of_rehearsal_window(
+        self, tmp_path, capsys, monkeypatch
+    ) -> None:
+        # R307/R322 C1: 历史真实结算 lot (exit_session 早于预演会话) 不得
+        # 触发逐项 exit_session 断言; 本次预演 lot 仍被核验并报告。
+        prior = {
+            "security_id": "600162.SH",
+            "quantity_units": 300,
+            "exit_session": "2026-09-22",
+            "proceeds_cents": 327_000,
+            "exit_fees_cents": 500,
+            "realized_net_proxy_cents": 26_500,
+            "realized_note": "proxy (诊断非官方 outcome)",
+        }
+        root = tmp_path / "root"
+        root.mkdir()
+        _bar_source(tmp_path)
+        fake, _ = _canned_evidence(prior_settlements=[prior])
+        import scripts.v3_settlement_preflight as tool
+
+        monkeypatch.setattr(tool, "collect_evidence", fake)
+        monkeypatch.setattr(
+            tool, "_run_advance",
+            lambda argv, cwd: (0, {"ok": True, "mode": "execute"}, ""),
+        )
+        rc, payload = _run(_base_argv(root, tmp_path, tmp_path), capsys)
+        assert rc == 0, payload
+        assert payload["ok"] is True
+        for arm in ("champion", "challenger"):
+            items = payload["settlements"][arm]
+            assert len(items) == 1
+            assert items[0]["exit_session"] == EXIT_SESSION.isoformat()
+
+    def test_only_historical_closed_lots_typed_failure(
+        self, tmp_path, capsys, monkeypatch
+    ) -> None:
+        # 历史 lot 不能冒充本次预演结算成功 (过滤后为空 → fail-closed)。
+        prior = {
+            "security_id": "600162.SH",
+            "quantity_units": 300,
+            "exit_session": "2026-09-22",
+            "proceeds_cents": 327_000,
+            "exit_fees_cents": 500,
+            "realized_net_proxy_cents": 26_500,
+            "realized_note": "proxy (诊断非官方 outcome)",
+        }
+        root = tmp_path / "root"
+        root.mkdir()
+        _bar_source(tmp_path)
+        fake, _ = _canned_evidence(
+            per_arm_closed_lots=0, prior_settlements=[prior]
+        )
+        import scripts.v3_settlement_preflight as tool
+
+        monkeypatch.setattr(tool, "collect_evidence", fake)
+        monkeypatch.setattr(
+            tool, "_run_advance",
+            lambda argv, cwd: (0, {"ok": True, "mode": "execute"}, ""),
+        )
+        rc, payload = _run(_base_argv(root, tmp_path, tmp_path), capsys)
+        assert rc == 3
+        assert payload["ok"] is False
+        assert payload["code"] == "settlement_shape_unexpected"
+        assert payload["expected"] == EXIT_SESSION.isoformat()
+        assert payload["actual_exit_sessions"] == ["2026-09-22"]
 
 
 # ---------------------------------------------------------------------------
