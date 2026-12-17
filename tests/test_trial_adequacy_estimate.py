@@ -295,28 +295,40 @@ def test_render_discloses_capacity_mode() -> None:
     assert "policy_assumption" in est.render(probe)
 
 
-def test_cli_defaults_to_absolute_cents(tmp_path, capsys) -> None:
-    table = tmp_path / "event_table.csv"
-    table.write_text(
+def _write_table(path: Path) -> Path:
+    path.write_text(
         "signal_date,ts_code,signal_close,trigger_strength,gate_blocked\n"
         "2026-09-02,600000.SH,10.0,0.80,True\n"
-        "2026-09-03,600519.SH,150.0,0.90,True\n",
+        "2026-09-03,600519.SH,150.0,0.90,True\n"
+        "2026-09-08,600003.SH,12.0,0.75,True\n",
         encoding="utf-8",
     )
+    return path
+
+
+def _write_calendar(path: Path) -> Path:
+    days = [
+        "20260831", "20260901", "20260902", "20260903",
+        "20260904", "20260907", "20260908", "20260909",
+    ]
+    path.write_text(json.dumps(days), encoding="utf-8")
+    return path
+
+
+def test_cli_defaults_to_absolute_cents(tmp_path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(est, "DEFAULT_CALENDAR", tmp_path / "absent-calendar.json")
+    table = _write_table(tmp_path / "event_table.csv")
     assert est.main(["--event-table", str(table), "--json"]) == 0
     payload = json.loads(capsys.readouterr().out)
     assert payload["capacity_mode"] == "absolute_cents"
     assert payload["scales"][0]["cap_cents"] == 200_000
     assert len({entry["opportunity_sessions"] for entry in payload["scales"]}) == 1
+    assert payload["calendar_source"] == "none"
+    assert payload["scales"][0]["denominator"] == "candidate_days"
 
 
 def test_cli_rejects_mixed_capacity_modes(tmp_path, capsys) -> None:
-    table = tmp_path / "event_table.csv"
-    table.write_text(
-        "signal_date,ts_code,signal_close,trigger_strength,gate_blocked\n"
-        "2026-09-02,600000.SH,10.0,0.80,True\n",
-        encoding="utf-8",
-    )
+    table = _write_table(tmp_path / "event_table.csv")
     rc = est.main(
         [
             "--event-table", str(table),
@@ -327,3 +339,69 @@ def test_cli_rejects_mixed_capacity_modes(tmp_path, capsys) -> None:
     )
     assert rc == 2
     assert json.loads(capsys.readouterr().out)["code"] == "mixed_capacity_modes"
+
+
+def test_cli_auto_uses_default_calendar_for_trading_session_denominator(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    calendar = _write_calendar(tmp_path / "trade_calendar.json")
+    monkeypatch.setattr(est, "DEFAULT_CALENDAR", calendar)
+    table = _write_table(tmp_path / "event_table.csv")
+    assert est.main(["--event-table", str(table), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["calendar_source"] == "default"
+    assert payload["calendar_path"] == str(calendar)
+    entry = payload["scales"][0]
+    assert entry["denominator"] == "trading_sessions"
+    # 事件表 signal_date 跨度 09-02..09-08 → 日历内 5 个交易日
+    assert entry["sessions_covered"] == 5
+    assert entry["candidate_days"] == 3
+
+
+def test_cli_explicit_calendar_argument_wins(tmp_path, monkeypatch, capsys) -> None:
+    default = _write_calendar(tmp_path / "default.json")
+    explicit = _write_calendar(tmp_path / "explicit.json")
+    monkeypatch.setattr(est, "DEFAULT_CALENDAR", default)
+    table = _write_table(tmp_path / "event_table.csv")
+    assert est.main(["--event-table", str(table), "--calendar", str(explicit), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["calendar_source"] == "argument"
+    assert payload["calendar_path"] == str(explicit)
+
+
+def test_cli_no_calendar_forces_candidate_day_fallback(tmp_path, monkeypatch, capsys) -> None:
+    calendar = _write_calendar(tmp_path / "trade_calendar.json")
+    monkeypatch.setattr(est, "DEFAULT_CALENDAR", calendar)
+    table = _write_table(tmp_path / "event_table.csv")
+    assert est.main(["--event-table", str(table), "--no-calendar", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["calendar_source"] == "none"
+    assert payload["calendar_path"] is None
+    assert payload["scales"][0]["denominator"] == "candidate_days"
+
+
+def test_cli_calendar_errors_are_typed(tmp_path, monkeypatch, capsys) -> None:
+    table = _write_table(tmp_path / "event_table.csv")
+    missing = tmp_path / "missing.json"
+    assert est.main(["--event-table", str(table), "--calendar", str(missing)]) == 3
+    assert json.loads(capsys.readouterr().out)["code"] == "calendar_missing"
+
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not-json", encoding="utf-8")
+    assert est.main(["--event-table", str(table), "--calendar", str(broken)]) == 3
+    assert json.loads(capsys.readouterr().out)["code"] == "calendar_unreadable"
+
+    malformed = tmp_path / "malformed.json"
+    malformed.write_text(json.dumps(["20260902", "bad"]), encoding="utf-8")
+    assert est.main(["--event-table", str(table), "--calendar", str(malformed)]) == 3
+    assert json.loads(capsys.readouterr().out)["code"] == "calendar_malformed"
+
+    conflict = _write_calendar(tmp_path / "cal.json")
+    assert (
+        est.main(
+            ["--event-table", str(table), "--calendar", str(conflict), "--no-calendar"]
+        )
+        == 2
+    )
+    assert json.loads(capsys.readouterr().out)["code"] == "calendar_options_conflict"
+    monkeypatch.setattr(est, "DEFAULT_CALENDAR", tmp_path / "absent.json")

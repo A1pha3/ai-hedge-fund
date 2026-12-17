@@ -44,9 +44,11 @@ challenger(NORMAL_ONLY) 只在「**阻断 regime 日** 且 **当日候选可成�
 
 ## 用法
 
-    uv run python scripts/trial_adequacy_estimate.py --genesis-scale 1 2 5 10
+    uv run python scripts/trial_adequacy_estimate.py --json
     uv run python scripts/trial_adequacy_estimate.py \
         --portfolio-cap-cents 400000 --per-ticker-cap-cents 200000
+    # 默认读取 data/reports/trade_calendar.json 作分母; 强制候选日回退:
+    uv run python scripts/trial_adequacy_estimate.py --no-calendar
     # 显式政策假设探针 (旧比例口径, 非生产):
     uv run python scripts/trial_adequacy_estimate.py \
         --genesis-units 10000 --unit-price-cents 1000 \
@@ -66,6 +68,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 EVENT_TABLE = (
     REPO_ROOT / "data" / "research" / "btst_court" / "event_tables" / "event_table_v1.csv.gz"
 )
+DEFAULT_CALENDAR = REPO_ROOT / "data" / "reports" / "trade_calendar.json"
 
 LOT_SIZE = 100
 #: 官方 trial CLI 的 SizingConfig 绝对值 (同源常量; 测试钉住不漂移)。
@@ -337,6 +340,31 @@ def load_event_table(path: Path) -> list[dict[str, Any]]:
     return frame.to_dict("records")
 
 
+def _calendar_token(value: Any) -> str:
+    """事件表 signal_date (YYYYMMDD 或 YYYY-MM-DD) → YYYYMMDD 会话 token。"""
+    token = str(value or "").strip()
+    if len(token) >= 10 and token[4] == "-" and token[7] == "-":
+        token = token[:10].replace("-", "")
+    return token[:8] if len(token) >= 8 else token
+
+
+def _load_calendar_days(path: Path) -> list[str]:
+    """读取权威交易日历 (YYYYMMDD 字符串列表); 缺失/畸形类型化拒绝。"""
+    if not path.is_file():
+        raise ValueError("calendar_missing")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("calendar_unreadable") from exc
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or not all(isinstance(item, str) and len(item) == 8 and item.isdigit() for item in raw)
+    ):
+        raise ValueError("calendar_malformed")
+    return sorted(set(raw))
+
+
 def render(payload: dict[str, Any]) -> str:
     lines = ["发散机会估算 (阻断 regime 日 × 该日最高强度候选可成手):"]
     mode = payload.get("capacity_mode")
@@ -344,6 +372,8 @@ def render(payload: dict[str, Any]) -> str:
         lines.append("容量口径: policy_assumption — 比例帽 × NAV (显式政策假设探针, 非当前官方 trial 生产路径)")
     else:
         lines.append("容量口径: absolute_cents — 官方 trial SizingConfig 绝对分额常量 (与 NAV/genesis 无关)")
+    calendar_source = payload.get("calendar_source", "none")
+    lines.append(f"分母日历来源: {calendar_source} (argument/default/none)")
     for entry in payload["scales"]:
         opportunities = entry["opportunity_sessions"]
         covered = entry["sessions_covered"]
@@ -396,7 +426,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--per-ticker-cap", type=float, default=None,
                         help="政策假设探针比例帽 (须与 --portfolio-cap 同用; 非生产口径)")
     parser.add_argument("--min-strength", type=float, default=MIN_STRENGTH)
-    parser.add_argument("--calendar", default=None, help="交易日历 (给定时分母=交易日)")
+    parser.add_argument("--calendar", default=None,
+                        help="交易日历 JSON 路径 (默认自动读取 data/reports/trade_calendar.json)")
+    parser.add_argument("--no-calendar", action="store_true",
+                        help="强制回退候选日分母 (legacy 披露口径; 与 --calendar 互斥)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
@@ -420,6 +453,20 @@ def main(argv: list[str] | None = None) -> int:
             "per_ticker_cap_cents": args.per_ticker_cap_cents,
         }
 
+    if args.no_calendar and args.calendar:
+        print(json.dumps({"ok": False, "code": "calendar_options_conflict"}, ensure_ascii=False))
+        return 2
+    calendar_path: Path | None = None
+    calendar_source = "none"
+    if args.no_calendar:
+        calendar_source = "none"
+    elif args.calendar:
+        calendar_path = Path(args.calendar)
+        calendar_source = "argument"
+    elif DEFAULT_CALENDAR.is_file():
+        calendar_path = DEFAULT_CALENDAR
+        calendar_source = "default"
+
     path = Path(args.event_table)
     if not path.is_file():
         print(json.dumps({"ok": False, "code": "event_table_missing", "path": str(path)},
@@ -428,10 +475,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         rows = load_event_table(path)
         universe = None
-        if args.calendar:
-            cal = json.loads(Path(args.calendar).read_text(encoding="utf-8"))
-            days = sorted({str(item) for item in cal})
-            span = [str(row.get("signal_date")) for row in rows]
+        if calendar_path is not None:
+            days = _load_calendar_days(calendar_path)
+            span = [_calendar_token(row.get("signal_date")) for row in rows]
             if span:
                 low, high = min(span), max(span)
                 universe = [day for day in days if low <= day <= high]
@@ -443,6 +489,8 @@ def main(argv: list[str] | None = None) -> int:
             session_universe=universe,
             **capacity_kwargs,
         )
+        payload["calendar_source"] = calendar_source
+        payload["calendar_path"] = str(calendar_path) if calendar_path is not None else None
     except ValueError as exc:
         print(json.dumps({"ok": False, "code": str(exc)}, ensure_ascii=False))
         return 3
