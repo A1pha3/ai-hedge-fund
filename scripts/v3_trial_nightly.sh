@@ -896,14 +896,35 @@ rc=$?
 printf '%s\n' "$OUT"
 case "$rc" in
     0)
+        # R321 C1: finalize-outcomes stdout 可能夹带第三方库 WARNING (Redis 拒连等)
+        # → 逆序逐行取最后一个合法 JSON dict, 无 dict 再试整体 JSON; 仍无则
+        # 如实 published:unknown (fail-honest, 不伪造绿)。
         DETAIL="$(printf '%s\n' "$OUT" | python3 -c 'import json,sys
-try:
-    d = json.loads(sys.stdin.read())
-    pub = d.get("published_outcomes") or []
-    reg = d.get("registered_plan_lines", 0)
-    print(f"published:{len(pub)} registered:{reg}")
-except Exception:
-    print("published:unknown")' 2>/dev/null || echo "published:unknown")"
+lines = [line.strip() for line in sys.stdin if line.strip()]
+doc = None
+for line in reversed(lines):
+    try:
+        candidate = json.loads(line)
+    except Exception:
+        continue
+    if isinstance(candidate, dict):
+        doc = candidate
+        break
+if doc is None:
+    try:
+        candidate = json.loads("\n".join(lines))
+    except Exception:
+        candidate = None
+    if isinstance(candidate, dict):
+        doc = candidate
+if doc is None:
+    print("published:unknown")
+else:
+    pub = doc.get("published_outcomes") or []
+    if not isinstance(pub, list):
+        pub = []
+    reg = doc.get("registered_plan_lines", 0)
+    print(f"published:{len(pub)} registered:{reg}")' 2>/dev/null || echo "published:unknown")"
         record "outcome" 0 "$DETAIL"
         ;;
     2)

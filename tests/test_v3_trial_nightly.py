@@ -134,8 +134,10 @@ def _control_stub_py(fake_repo: Path) -> str:
         f'  *" decide "*) [ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"; exit 0 ;;\n'
         f'  *" advance "*) [ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"; exit 0 ;;\n'
         f'  *" finalize-missed "*) exit 0 ;;\n'
-        # R260 第 9 阶段 outcome: 桩回一行合法 typed JSON (零注册零发布)
-        f'  *" finalize-outcomes "*) printf \'%s\\n\' \'{{"ok": true, "mode": "execute", "registered_plan_lines": 0, "published_outcomes": []}}\'; exit 0 ;;\n'
+        # R260 第 9 阶段 outcome; R321 C1 支持 V3N_OUTCOME_STDOUT/RC 注入噪声
+        f'  *" finalize-outcomes "*)\n'
+        f'    if [ -n "${{V3N_OUTCOME_STDOUT:-}}" ]; then printf \'%s\\n\' "$V3N_OUTCOME_STDOUT"; else printf \'%s\\n\' \'{{"ok": true, "mode": "execute", "registered_plan_lines": 0, "published_outcomes": []}}\'; fi\n'
+        f'    exit "${{V3N_OUTCOME_RC:-0}}" ;;\n'
         f'  *) exit 0 ;;\n'
         f'esac\n'
         f'[ -n "${{V3N_FAIL_STDOUT:-}}" ] && printf \'%s\\n\' "$V3N_FAIL_STDOUT"\n'
@@ -460,15 +462,18 @@ def test_all_stages_recorded_in_order_when_gate_open_and_manifest_present(fake_r
     proc = _run_nightly(fake_repo, "--selftest-once")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     invocations = _invocations(fake_repo)
-    # fetch / seed / decide / finalize / outcome 各一次; advance 无 pair
-    # 可推进 (零决策库) — R260 增第 9 阶段 outcome
-    assert len(invocations) == 5
+    # fetch / seed / spine 预检 / decide / finalize / outcome 各一次;
+    # advance 无 pair 可推进 (零决策库) — R260 增第 9 阶段 outcome;
+    # R321 C1 补记决定面 spine 成员预检的 $PY 调用 (此前断言漏计)
+    assert len(invocations) == 6
     assert "btst_court_fetch.py" in invocations[0]
     assert " seed-evidence " in f" {invocations[1]} "
-    assert " decide " in f" {invocations[2]} "
-    assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL} " in f" {invocations[2]} "
-    assert " finalize-missed " in f" {invocations[3]} "
-    assert " finalize-outcomes " in f" {invocations[4]} "
+    assert invocations[2].startswith("- ")
+    assert "spine.sqlite3" in invocations[2]
+    assert " decide " in f" {invocations[3]} "
+    assert f"--trial-root {fake_repo}/{TRIAL_ROOT_REL} " in f" {invocations[3]} "
+    assert " finalize-missed " in f" {invocations[4]} "
+    assert " finalize-outcomes " in f" {invocations[5]} "
     records = _history(fake_repo)
     assert [r["stage"] for r in records] == list(STAGES)
     assert all(r["rc"] == 0 for r in records)
@@ -508,8 +513,8 @@ def test_seed_skipped_once_trial_underway(fake_repo: Path) -> None:
     assert seed["detail"] == "skipped_trials_underway"
     assert not [line for line in _invocations(fake_repo)
                 if " seed-evidence " in f" {line} "]
-    # decide 照常 (regime 链归 decide 所有)
-    assert " decide " in f" {_invocations(fake_repo)[1]} "
+    # decide 照常 (regime 链归 decide 所有); 前置 spine 预检调用占一位 (R321 C1)
+    assert " decide " in f" {_invocations(fake_repo)[2]} "
 
 
 def test_gate_closed_skips_seed_and_decide_but_runs_other_stages(fake_repo: Path) -> None:
@@ -616,7 +621,8 @@ def test_stage_failure_recorded_without_aborting_later_stages(fake_repo: Path) -
     assert [r["stage"] for r in records] == list(STAGES)
     assert records[0]["rc"] == 3
     assert all(r["rc"] == 0 for r in records[1:])
-    assert len(_invocations(fake_repo)) == 5  # fetch(败) + seed + decide + finalize + outcome (R260)
+    # fetch(败) + seed + spine 预检 + decide + finalize + outcome (R260/R321 C1)
+    assert len(_invocations(fake_repo)) == 6
 
 
 def test_seed_typed_refusal_recorded_with_code(fake_repo: Path) -> None:
@@ -1843,6 +1849,45 @@ def test_nightly_script_has_no_bre_alternation_grep_predicates() -> None:
         and "\\|" in line
     ]
     assert offenders == []
+
+
+def test_outcome_parser_ignores_warning_prefix(fake_repo: Path) -> None:
+    noisy = (
+        "WARNING:src.data.enhanced_cache:Redis connection failed: Error 61 ...\n"
+        + json.dumps({"ok": True, "mode": "execute", "registered_plan_lines": 0,
+                      "published_outcomes": []})
+    )
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_OUTCOME_STDOUT": noisy})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    outcome = _history(fake_repo)[-1]
+    assert outcome["stage"] == "outcome"
+    assert outcome["rc"] == 0
+    assert outcome["detail"] == "published:0 registered:0"
+
+
+def test_outcome_parser_handles_trailing_noise_and_counts_published(fake_repo: Path) -> None:
+    payload = json.dumps({
+        "ok": True, "mode": "execute", "registered_plan_lines": 3,
+        "published_outcomes": [{"id": 1}, {"id": 2}],
+    })
+    noisy = "WARNING: first line\n" + payload + "\ntrailing diagnostic line"
+    proc = _run_nightly(fake_repo, "--selftest-once",
+                        extra_env={"V3N_OUTCOME_STDOUT": noisy})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    outcome = _history(fake_repo)[-1]
+    assert outcome["detail"] == "published:2 registered:3"
+
+
+def test_outcome_parser_keeps_unknown_without_json_dict(fake_repo: Path) -> None:
+    for stdout in ("WARNING: no json here", "[1, 2, 3]", "{not-json"):
+        proc = _run_nightly(fake_repo, "--selftest-once",
+                            extra_env={"V3N_OUTCOME_STDOUT": stdout})
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        outcome = _history(fake_repo)[-1]
+        assert outcome["stage"] == "outcome"
+        assert outcome["rc"] == 0
+        assert outcome["detail"] == "published:unknown"
 
 
 if __name__ == "__main__":
