@@ -1,8 +1,9 @@
-"""发散机会估算器契约 (R315 C1) — 合成夹具, 零 court 表依赖 (R10 纪律)。
+"""发散机会估算器契约 (R315 C1/R315 C2/R319 C1) — 合成夹具, 零 court 表依赖 (R10 纪律)。
 
 被验契约 (scripts/trial_adequacy_estimate):
 - 发散机会 = 阻断 regime 日 × 该日**最高强度**候选在给定容量下可成手 (rank-1, 100 股);
-- 容量 = min(组合帽, 单票帽) × NAV, NAV = genesis_units × unit_price_cents;
+- 默认容量 = 官方 trial CLI 的绝对 cents 常量 (min(400_000, 200_000) = 200_000),
+  不随 genesis/NAV 缩放; 比例模式只能作为显式政策假设探针;
 - 价格 ≤0/缺失 → 该候选不计 (不冒充可成交);
 - 每会话至多计一次机会; 非阻断日不计;
 - 窗口期望 = 每会话概率 × 窗口长度; 0 → structural_degeneracy, 1-4 → weak, ≥5 → contrast_possible。
@@ -10,6 +11,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -36,7 +39,7 @@ ROWS = [
     # 阻断日, 低价高强 → 2% 帽下可成手 (¥2,000 / ¥10 = 200 股)
     _row("2026-09-02", "600000.SH", 10.0, 0.80, blocked=True),
     # 阻断日, 高价 → 2% 帽下不可成手 (¥2,000 / ¥150 = 13 股 < 1 手),
-    # 但 genesis ×10 (帽 ¥20,000) 时可成手 (¥15,000 ≤ ¥20,000) → 规模扫描必须递增
+    # 但 genesis ×10 (帽 ¥20,000) 时可成手 (¥15,000 ≤ ¥20,000) → 比例探针必须递增
     _row("2026-09-03", "600519.SH", 150.0, 0.90, blocked=True),
     # 非阻断日 (不计机会)
     _row("2026-09-04", "000001.SZ", 8.0, 0.70, blocked=False),
@@ -59,6 +62,7 @@ def test_capacity_boundary_decides_fillability() -> None:
         windows=(20,),
     )
     assert payload["cap_cents"] == 200_000  # 分
+    assert payload["capacity_mode"] == "policy_assumption"
     days = {item.split()[0] for item in payload["sample"]}
     assert "2026-09-02" in days  # ¥10 × 200 股 可成手
     assert "2026-09-03" not in days  # ¥150 一手 ¥15,000 > ¥2,000
@@ -116,13 +120,50 @@ def test_window_extrapolation_and_verdicts() -> None:
     assert est.verdict(7.0) == "contrast_possible"
 
 
-def test_scale_sweep_is_monotone_and_deterministic() -> None:
+def test_absolute_cents_defaults_do_not_scale_with_genesis() -> None:
+    """R319 C1: 官方 trial 容量是绝对分额, genesis 只影响 NAV 分录。"""
+    small = est.estimate(
+        ROWS,
+        genesis_units=10000,
+        unit_price_cents=1000,
+        windows=(20,),
+    )
+    large = est.estimate(
+        ROWS,
+        genesis_units=100000,
+        unit_price_cents=1000,
+        windows=(20,),
+    )
+    for payload in (small, large):
+        assert payload["capacity_mode"] == "absolute_cents"
+        assert payload["cap_cents"] == 200_000
+        assert payload["portfolio_cap_cents"] == 400_000
+        assert payload["per_ticker_cap_cents"] == 200_000
+    assert small["opportunity_sessions"] == large["opportunity_sessions"]
+    assert small["opportunities_per_session"] == large["opportunities_per_session"]
+    assert small["nav_cents"] != large["nav_cents"]
+
+
+def test_absolute_cents_override_is_explicit() -> None:
+    payload = est.estimate(
+        ROWS,
+        genesis_units=10000,
+        unit_price_cents=1000,
+        portfolio_cap_cents=3_000_000,
+        per_ticker_cap_cents=1_500_000,
+        windows=(20,),
+    )
+    assert payload["cap_cents"] == 1_500_000
+    # ¥150 一手 ¥15,000 = 1,500,000 分 ≤ cap → 09-03 现在可成手
+    days = {item.split()[0] for item in payload["sample"]}
+    assert "2026-09-03" in days
+
+
+def test_absolute_scale_sweep_is_invariant() -> None:
     first = est.estimate_scales(
         ROWS,
         base_genesis_units=10000,
         unit_price_cents=1000,
-        portfolio_gross_cap=0.02,
-        per_ticker_cap=0.02,
         scales=(1, 2, 5, 10),
         windows=(20,),
     )
@@ -130,15 +171,32 @@ def test_scale_sweep_is_monotone_and_deterministic() -> None:
         ROWS,
         base_genesis_units=10000,
         unit_price_cents=1000,
+        scales=(1, 2, 5, 10),
+        windows=(20,),
+    )
+    assert first == second
+    assert first["capacity_mode"] == "absolute_cents"
+    assert first["cap_cents"] == 200_000
+    counts = [entry["opportunity_sessions"] for entry in first["scales"]]
+    assert counts == [2, 2, 2, 2]  # 容量不变 → 机会数不随 genesis 增
+    assert all(entry["cap_cents"] == 200_000 for entry in first["scales"])
+
+
+def test_ratio_probe_remains_explicit_policy_assumption() -> None:
+    payload = est.estimate_scales(
+        ROWS,
+        base_genesis_units=10000,
+        unit_price_cents=1000,
         portfolio_gross_cap=0.02,
         per_ticker_cap=0.02,
         scales=(1, 2, 5, 10),
         windows=(20,),
     )
-    assert first == second
-    counts = [entry["opportunity_sessions"] for entry in first["scales"]]
-    assert counts == sorted(counts)  # 更大 genesis 不会减少机会
-    assert counts[0] < counts[-1]  # 高价那只在更大 genesis 下变得可成手
+    assert payload["capacity_mode"] == "policy_assumption"
+    counts = [entry["opportunity_sessions"] for entry in payload["scales"]]
+    assert counts == sorted(counts)
+    assert counts[0] < counts[-1]
+    assert all(entry["capacity_mode"] == "policy_assumption" for entry in payload["scales"])
 
 
 def test_strength_floor_excludes_weak_candidates() -> None:
@@ -195,9 +253,77 @@ def test_disclosure_keys_present_in_estimate() -> None:
         ROWS,
         genesis_units=10000,
         unit_price_cents=1000,
-        portfolio_gross_cap=0.02,
-        per_ticker_cap=0.02,
         windows=(20,),
     )
-    for key in ("denominator", "candidate_days", "min_trigger_strength"):
+    for key in (
+        "denominator",
+        "candidate_days",
+        "min_trigger_strength",
+        "capacity_mode",
+        "cap_cents",
+        "portfolio_cap_cents",
+        "per_ticker_cap_cents",
+    ):
         assert key in payload
+
+
+def test_default_cents_match_official_trial_cli() -> None:
+    text = (SCRIPTS / "v3_trial_session.py").read_text(encoding="utf-8")
+    for field_name, constant in (
+        ("per_ticker_gross_cap_cents", est.DEFAULT_PER_TICKER_CAP_CENTS),
+        ("portfolio_gross_cap_cents", est.DEFAULT_PORTFOLIO_CAP_CENTS),
+    ):
+        match = re.search(rf"{field_name}\s*=\s*(\d[\d_]*)", text)
+        assert match is not None, f"{field_name} not found in official trial CLI"
+        assert int(match.group(1).replace("_", "")) == constant
+
+
+def test_render_discloses_capacity_mode() -> None:
+    absolute = est.estimate_scales(
+        ROWS, base_genesis_units=10000, unit_price_cents=1000, scales=(1,), windows=(20,)
+    )
+    probe = est.estimate_scales(
+        ROWS,
+        base_genesis_units=10000,
+        unit_price_cents=1000,
+        portfolio_gross_cap=0.02,
+        per_ticker_cap=0.02,
+        scales=(1,),
+        windows=(20,),
+    )
+    assert "absolute_cents" in est.render(absolute)
+    assert "policy_assumption" in est.render(probe)
+
+
+def test_cli_defaults_to_absolute_cents(tmp_path, capsys) -> None:
+    table = tmp_path / "event_table.csv"
+    table.write_text(
+        "signal_date,ts_code,signal_close,trigger_strength,gate_blocked\n"
+        "2026-09-02,600000.SH,10.0,0.80,True\n"
+        "2026-09-03,600519.SH,150.0,0.90,True\n",
+        encoding="utf-8",
+    )
+    assert est.main(["--event-table", str(table), "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["capacity_mode"] == "absolute_cents"
+    assert payload["scales"][0]["cap_cents"] == 200_000
+    assert len({entry["opportunity_sessions"] for entry in payload["scales"]}) == 1
+
+
+def test_cli_rejects_mixed_capacity_modes(tmp_path, capsys) -> None:
+    table = tmp_path / "event_table.csv"
+    table.write_text(
+        "signal_date,ts_code,signal_close,trigger_strength,gate_blocked\n"
+        "2026-09-02,600000.SH,10.0,0.80,True\n",
+        encoding="utf-8",
+    )
+    rc = est.main(
+        [
+            "--event-table", str(table),
+            "--portfolio-cap", "0.02",
+            "--per-ticker-cap", "0.02",
+            "--per-ticker-cap-cents", "200000",
+        ]
+    )
+    assert rc == 2
+    assert json.loads(capsys.readouterr().out)["code"] == "mixed_capacity_modes"
