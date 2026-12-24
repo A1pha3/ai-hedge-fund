@@ -5,7 +5,9 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
+from src.cli import dispatcher
 from src.cli.dispatcher import COMMAND_REGISTRY
 from src.cli.help_catalog import COMMAND_GROUPS, render_command_catalog
 
@@ -79,3 +81,27 @@ def test_unknown_flag_suggests_closest_early_dispatch_command() -> None:
     assert "你是不是想用" in completed.stderr
     assert "--daily-action" in completed.stderr
     assert "--help" in completed.stderr
+
+
+def test_early_command_help_short_circuits_the_real_handler(capsys) -> None:
+    with patch.object(
+        dispatcher, "_resolve_daily_action", side_effect=AssertionError("handler ran")
+    ) as mocked_handler:
+        rc = dispatcher.dispatch(["--daily-action", "--help"])
+
+    assert rc == 0
+    mocked_handler.assert_not_called()
+    output = capsys.readouterr().out
+    assert "A 股研究工作台 — 命令帮助" in output
+    assert "--daily-action" in output
+    assert "cli-reference.md" in output
+
+
+def test_early_command_dash_h_help_short_circuits() -> None:
+    rc = dispatcher.dispatch(["--daily-action", "-h"])
+    assert rc == 0
+
+
+def test_help_without_early_command_still_returns_none() -> None:
+    assert dispatcher.dispatch(["--help"]) is None
+    assert dispatcher.dispatch(["--tickers", "000001"]) is None

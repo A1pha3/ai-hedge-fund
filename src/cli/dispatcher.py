@@ -1620,6 +1620,11 @@ def dispatch(sys_argv: list[str] | None = None) -> int | None:
     _init_color_for_stream()
     argv = sys_argv if sys_argv is not None else sys.argv[1:]
 
+    command_help = _render_early_command_help(argv)
+    if command_help is not None:
+        print(command_help)
+        return 0
+
     for _flag, handler in COMMAND_REGISTRY:
         try:
             rc = handler(argv)
@@ -1633,6 +1638,47 @@ def dispatch(sys_argv: list[str] | None = None) -> int | None:
         if rc is not None:
             return rc
     return None
+
+
+def _render_early_command_help(argv: list[str]) -> str | None:
+    """Return a short help page for an early-dispatch command, or ``None``.
+
+    ``--daily-action --help`` must never fall through to the real handler
+    (which could scan caches or write the paper ledger).  A plain ``--help``
+    with no early-dispatch flag returns ``None`` so the main argparse help
+    page (with the full catalog epilog) remains the source of truth.
+    """
+    if "--help" not in argv and "-h" not in argv:
+        return None
+
+    from src.cli.help_catalog import COMMAND_GROUPS
+
+    descriptions: dict[str, tuple[str, str]] = {}
+    for _, entries in COMMAND_GROUPS:
+        for display, description in entries:
+            descriptions.setdefault(display.split()[0], (display, description))
+
+    matched: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for flag, _handler in COMMAND_REGISTRY:
+        if flag in argv and flag not in seen:
+            seen.add(flag)
+            matched.append(descriptions.get(flag, (flag, "（暂无说明）")))
+    if not matched:
+        return None
+
+    lines = ["A 股研究工作台 — 命令帮助", ""]
+    for display, description in matched:
+        lines.append(f"  {display}")
+        lines.append(f"    {description}")
+    lines.extend(
+        [
+            "",
+            "完整参数与示例: docs/cn/02-user-manual/cli-reference.md",
+            "全部命令目录: python src/main.py --help",
+        ]
+    )
+    return "\n".join(lines)
 
 
 __all__ = ["COMMAND_REGISTRY", "dispatch"]
