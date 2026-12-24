@@ -65,3 +65,17 @@ def test_main_help_lists_ashare_workflow_commands() -> None:
     assert "--initial-cash" in output
     assert "Run the hedge fund trading system" not in output
     assert "Redis connection failed" not in completed.stderr
+
+
+def test_unknown_flag_suggests_closest_early_dispatch_command() -> None:
+    completed = subprocess.run(
+        [sys.executable, "-m", "src.main", "--tickers", "000001", "--daily-acton"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert completed.returncode == 2
+    assert "你是不是想用" in completed.stderr
+    assert "--daily-action" in completed.stderr
+    assert "--help" in completed.stderr

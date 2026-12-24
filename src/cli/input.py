@@ -1,4 +1,5 @@
 import argparse
+import difflib
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -277,6 +278,46 @@ def resolve_dates(
     return final_start, final_end
 
 
+class SuggestedArgumentParser(argparse.ArgumentParser):
+    """Add a closest-command hint to ``unrecognized arguments`` errors.
+
+    Valid parsing and the exit code (argparse's standard 2) are unchanged.
+    Only the human-facing error message gets suggestions from the main
+    parser's option strings plus all early-dispatch flags.
+    """
+
+    def error(self, message: str) -> None:
+        suggestions = self._suggest_flags(message)
+        if suggestions:
+            message += (
+                "\n你是不是想用: "
+                + ", ".join(suggestions)
+                + "? 运行 `python src/main.py --help` 查看全部 A 股工作台命令。"
+            )
+        super().error(message)
+
+    def _suggest_flags(self, message: str) -> list[str]:
+        prefix = "unrecognized arguments: "
+        if not message.startswith(prefix):
+            return []
+        from src.cli.dispatcher import COMMAND_REGISTRY
+
+        candidates = sorted(
+            set(self._option_string_actions)
+            | {flag for flag, _ in COMMAND_REGISTRY}
+            | {"--help"}
+        )
+        suggestions: list[str] = []
+        for token in message[len(prefix):].split():
+            if not token.startswith("-"):
+                continue
+            flag = token.split("=", 1)[0]
+            for match in difflib.get_close_matches(
+                flag, candidates, n=2, cutoff=0.6
+            ):
+                if match != flag and match not in suggestions:
+                    suggestions.append(match)
+        return suggestions[:3]
 @dataclass
 class CLIInputs:
     tickers: list[str]
@@ -305,7 +346,7 @@ def parse_cli_inputs(
     include_graph_flag: bool = False,
     include_reasoning_flag: bool = False,
 ) -> CLIInputs:
-    parser = argparse.ArgumentParser(
+    parser = SuggestedArgumentParser(
         description=description,
         epilog=render_command_catalog(),
         formatter_class=argparse.RawDescriptionHelpFormatter,
