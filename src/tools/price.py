@@ -6,9 +6,13 @@ N 源 fallback 循环、去重日志、空返回由 _multi_source.try_sources �
 
 from __future__ import annotations
 
+import logging
+
 import pandas as pd
 
 from src.tools._multi_source import EMPTY_PRICE_DF, reorder_sources, try_sources
+
+logger = logging.getLogger(__name__)
 
 
 def fetch_daily_ohlcv(

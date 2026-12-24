@@ -159,7 +159,6 @@ class CompatibilityWriter:
         # 投影刚由 LedgerRepository 的短事务连接写入; 须先释放写锁并把 WAL
         # 落盘, 只读盘点才能看到最新提交.
         import contextlib
-        import sqlite3
         import time
 
         for attempt in range(50):

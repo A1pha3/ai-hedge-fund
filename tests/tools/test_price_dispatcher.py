@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from unittest.mock import patch
 
 import pandas as pd
@@ -94,3 +95,22 @@ def test_price_akshare_normalisation():
     assert df.iloc[0]["date"] == "2026-07-01"
     assert df.iloc[0]["close"] == 10.0
     assert df.iloc[1]["pct_change"] == 5.0  # 百分数, 非小数
+
+
+def test_price_akshare_timeout_returns_empty_and_logs(caplog):
+    """akshare 超时必须返回空帧并留下日志，而不是在分支里抛 NameError (R324)。
+
+    旧实现只覆盖了 ``_try_tushare`` 抛 TimeoutError 的路径，从未执行过
+    ``_try_akshare`` 自己的 ``except TimeoutError`` 分支，因此模块级
+    ``logger`` 缺失一直没被发现。
+    """
+    from src.tools.price import _try_akshare
+
+    with patch(
+        "src.tools.akshare_runtime_helpers._call_with_timeout",
+        side_effect=TimeoutError("akshare timeout"),
+    ), caplog.at_level(logging.DEBUG, logger="src.tools.price"):
+        df = _try_akshare("000001", "20260601", "20260710")
+
+    assert df.empty
+    assert any("akshare" in record.message for record in caplog.records)

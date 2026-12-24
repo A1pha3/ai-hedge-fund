@@ -55,7 +55,7 @@ class SectorRotationSetup(Setup):
 
         prices: pd.DataFrame | None = context.get("prices")
         trigger_close = float(prices.iloc[-1]["close"]) if prices is not None and len(prices) > 0 else 0.0
-        invalidation = f"行业指数跌破触发日水平 × 0.97 (轮动失败)"
+        invalidation = "行业指数跌破触发日水平 × 0.97 (轮动失败)"
 
         # 强度: 行业涨幅越大 + 龙头越滞后 → 越强
         strength = min(1.0, industry_2d_pct / 8.0) * 0.6 + min(1.0, max(0, industry_2d_pct - stock_today_pct) / 5.0) * 0.4

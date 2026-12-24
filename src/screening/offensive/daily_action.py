@@ -39,7 +39,7 @@ from src.screening.offensive.known_distributions import (
     BTST_EXECUTABLE_REFERENCE,
     get_known_distribution,
 )
-from src.screening.offensive.paper_tracker import PaperTracker, TradeAction
+from src.screening.offensive.paper_tracker import PaperTracker
 from src.screening.offensive.price_returns import chained_return_pct
 from src.screening.offensive.risk_framework import build_risk_plan
 from src.screening.offensive.setups.btst_breakout import BtstBreakoutSetup
@@ -5201,7 +5201,7 @@ def render_daily_action(
                 upct_color = Fore.GREEN if upct >= 0 else Fore.RED
                 pnl_label = f"  {upct_color}浮 {upct:+.1%}{Style.RESET_ALL}"
             else:
-                pnl_label = f"  浮 --"
+                pnl_label = "  浮 --"
             lines.append(f"  - {Fore.CYAN}{label}{Style.RESET_ALL}  [{_setup_display_name(p['setup'])}]  " f"{p['buy_date']}买入 @{p['entry_price']:.2f} ({p['kelly_pct']:.0%}){pnl_label}  {maturity_label}")
         # 到期释放日程: operator 关心 "仓位何时释放 / 释放后敞口多少"
         soonest = next((p for p in open_details if p["days_to_maturity"] is not None and p["days_to_maturity"] > 0), None)
@@ -5210,7 +5210,7 @@ def render_daily_action(
             release_n = sum(1 for p in open_details if p["matures_on"] == soonest_date)
             release_pct = sum(p["kelly_pct"] for p in open_details if p["matures_on"] == soonest_date)
             after_exposure = max(0.0, state.open_exposure - release_pct)
-            lines.append(f"  {Fore.WHITE}💡 最近到期 {soonest_date}: " f"释放 {release_n} 只/{release_pct:.0%}敞口 → 约 {after_exposure:.0%}" + (f" (仍超 {_MAX_PORTFOLO_PCT:.0%} 上限, 需继续等待)" if after_exposure > _MAX_PORTFOLO_PCT + 1e-9 else f" (降回上限内, 可恢复出新仓)") + f"{Style.RESET_ALL}")
+            lines.append(f"  {Fore.WHITE}💡 最近到期 {soonest_date}: " f"释放 {release_n} 只/{release_pct:.0%}敞口 → 约 {after_exposure:.0%}" + (f" (仍超 {_MAX_PORTFOLO_PCT:.0%} 上限, 需继续等待)" if after_exposure > _MAX_PORTFOLO_PCT + 1e-9 else " (降回上限内, 可恢复出新仓)") + f"{Style.RESET_ALL}")
         if explain:
             lines.append(f"  {Fore.WHITE}释放机制: 每仓在买入日 + setup horizon 天后的下一次 --daily-action 自动平仓回填 P&L (无需手动){Style.RESET_ALL}")
 
@@ -5261,7 +5261,7 @@ def render_daily_action(
         if at_cap:
             reason = f"组合敞口 {state.open_exposure:.0%} 达 {_MAX_PORTFOLO_PCT:.0%} 上限"
         else:
-            reason = f"全部被风控过滤 (具体原因见每行)"
+            reason = "全部被风控过滤 (具体原因见每行)"
         lines.append(f"\n  {Fore.YELLOW}今日 {len(blocked)} 个 setup 命中 — {reason}, 本次暂不买入. " f"仓位释放后按强度优先买以下候选:{Style.RESET_ALL}\n")
         _render_candidate_list(lines, blocked, get_stock_name, buy_date_label, limit=12, auto_topn=auto_topn)
         lines.append(f"\n  {Fore.WHITE}(候选仅供参考; 上限保护期可不操作, 或用上限外资金自行决策){Style.RESET_ALL}")
@@ -5294,11 +5294,11 @@ def render_daily_action(
 
     if explain:
         lines.append(f"  {Fore.WHITE}术语说明:{Style.RESET_ALL}")
-        lines.append(f"  - 软止损=历史平均亏损x1.5的观察线, 用于风险参考, 不是自动卖出触发")
-        lines.append(f"  - 硬止损=固定-8%的风控参考线; 止损触发只做披露, paper P&L 按 T+N 收盘回填")
-        lines.append(f"  - 先验分布: n=历史样本数, winrate=历史胜率, cv=凸性比, E=历史平均收益 (与表头'真实回测'两套独立统计, 各自标注用途)")
-        lines.append(f"  - 强度=trigger_strength(星期25%+板块25%+区间位置25%+波动率压缩25%), 决定候选排序和仓位大小")
-        lines.append(f"  - T+N=交易日; 剩N天=日历日(T+10≈14日历日); 到期按第N个交易日收盘结算P&L; 未到期仓位浮动盈亏不计入")
+        lines.append("  - 软止损=历史平均亏损x1.5的观察线, 用于风险参考, 不是自动卖出触发")
+        lines.append("  - 硬止损=固定-8%的风控参考线; 止损触发只做披露, paper P&L 按 T+N 收盘回填")
+        lines.append("  - 先验分布: n=历史样本数, winrate=历史胜率, cv=凸性比, E=历史平均收益 (与表头'真实回测'两套独立统计, 各自标注用途)")
+        lines.append("  - 强度=trigger_strength(星期25%+板块25%+区间位置25%+波动率压缩25%), 决定候选排序和仓位大小")
+        lines.append("  - T+N=交易日; 剩N天=日历日(T+10≈14日历日); 到期按第N个交易日收盘结算P&L; 未到期仓位浮动盈亏不计入")
         # Bug B: 若本次有 degraded 命中, 集中披露让 operator 注意未经完整条件验证的信号.
         all_hits = list(actions) + list(blocked)
         degraded_hits = [a for a in all_hits if getattr(a, "degraded", False)]
@@ -5307,10 +5307,10 @@ def render_daily_action(
 
         lines.append(f"\n  {Fore.WHITE}执行规则 (按规则执行):{Style.RESET_ALL}")
         lines.append(f"  - {buy_date_label} 开盘买入 (不追涨, 涨停买不到就放弃)")
-        lines.append(f"  - 只执行预先写好的买入/止损/到期规则, 不临盘主观加仓/扛单")
-        lines.append(f"  - 硬止损或失效条件触发 → 规则上应当日收盘处理; 当前 journal 只记录 stop_would_trigger")
-        lines.append(f"  - 到期 (setup horizon) → 无条件平 (不恋战)")
-        lines.append(f"  - 回撤 -15% 自动降仓 / -20% 清仓")
+        lines.append("  - 只执行预先写好的买入/止损/到期规则, 不临盘主观加仓/扛单")
+        lines.append("  - 硬止损或失效条件触发 → 规则上应当日收盘处理; 当前 journal 只记录 stop_would_trigger")
+        lines.append("  - 到期 (setup horizon) → 无条件平 (不恋战)")
+        lines.append("  - 回撤 -15% 自动降仓 / -20% 清仓")
     # 闭环已自动: close_matured 在 generate_daily_action 开头平到期仓并回填 P&L.
     # 此前写 "30 天后用 --paper-pnl 复盘" 是死承诺 (该命令从未实现).
     lines.append(f"\n  {Fore.WHITE}已写入 paper journal (按各 setup horizon 到期自动平仓 + 回填 realized P&L){Style.RESET_ALL}")

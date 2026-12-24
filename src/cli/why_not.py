@@ -382,9 +382,9 @@ def run_why_not(
             f"{Fore.RED}未找到或读取失败的 auto_screening_*.json 报告 in {target_dir}{Style.RESET_ALL}"
         )
         print(
-            f"  若文件存在但解析失败, 详见上方 warning 日志 (file path + error type)"
+            "  若文件存在但解析失败, 详见上方 warning 日志 (file path + error type)"
         )
-        print(f"  请先运行 --auto 重新生成报告")
+        print("  请先运行 --auto 重新生成报告")
         return 1
 
     report_path, data = result

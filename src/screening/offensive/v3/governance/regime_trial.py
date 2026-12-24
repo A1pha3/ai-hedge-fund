@@ -26,8 +26,6 @@ from src.screening.offensive.v3.contracts.base import (
     CanonicalModel,
     domain_hash,
     ExecutionMode,
-    Sha256,
-    UtcInstant,
 )
 from src.screening.offensive.v3.contracts.governance import (
     PolicyActivation,

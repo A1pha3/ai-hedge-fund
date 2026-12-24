@@ -27,7 +27,6 @@ from src.screening.offensive.v3.contracts import (
     VerifiedIssuer,
 )
 from src.screening.offensive.v3.trust import (
-    CapabilityVerifier,
     TrustVerificationError,
 )
 

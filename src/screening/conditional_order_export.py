@@ -37,7 +37,7 @@ import json
 import logging
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from src.screening.conditional_order_advisor import (
     ConditionalOrderAdvice,

@@ -29,7 +29,7 @@ import statistics
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
-from src.screening.confidence_calibration import SCORE_BUCKETS, _find_bucket
+from src.screening.confidence_calibration import _find_bucket
 
 # 展示层常量 — 与 P9-1 / BUY-gate 的既有纪律对齐:
 #   backing_sample >= 20 才可信; <5 不给点估计; IC t>=2 才谈"显著"。

@@ -940,9 +940,9 @@ def _resolve_top_setups(argv: list[str]) -> int | None:
     # 若无 picks (分布未填充), 额外提示下一步
     if not picks:
         print(f"{Fore.CYAN}下一步:{Style.RESET_ALL}")
-        print(f"  1. backfill 资金流: 循环 fetch_individual_fund_flow + store.save")
-        print(f"  2. 跑 Phase 0: scripts/setup_research.py evaluate_setup() 产 distribution_lookup")
-        print(f"  3. 把分布填回本命令的 distribution_lookup → 自动出 Kelly picks")
+        print("  1. backfill 资金流: 循环 fetch_individual_fund_flow + store.save")
+        print("  2. 跑 Phase 0: scripts/setup_research.py evaluate_setup() 产 distribution_lookup")
+        print("  3. 把分布填回本命令的 distribution_lookup → 自动出 Kelly picks")
     return 0
 
 

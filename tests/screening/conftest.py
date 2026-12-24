@@ -95,3 +95,37 @@ def _clean_tempfile_mkdtemp(monkeypatch: pytest.MonkeyPatch):
 
     for path in created:
         shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_price_cache_history(monkeypatch: pytest.MonkeyPatch):
+    """Stub the on-disk ``price_cache`` row counter used by the history filter.
+
+    ``score_batch`` builds its technical-stage eligible set through
+    ``_filter_insufficient_history_candidates``, which stats
+    ``data/price_cache/{ticker}.csv``. Unit tests synthesise candidates with
+    arbitrary tickers (``000001``, ``000002``, ...), so the real repo cache
+    leaks in: whichever synthetic ticker happens to have a cache file survives
+    the filter and whichever doesn't gets dropped, making
+    ``eligible``/``scored`` sets non-deterministic across machines.
+
+    Defaulting the counter to a comfortable value keeps those tests exercising
+    the scoring pipeline exactly as before. The filter itself is covered by
+    ``test_strategy_scorer.py::test_filter_insufficient_history_candidates_*``,
+    which restore the real counter and feed it real temp files.
+    """
+    import src.screening.strategy_scorer as strategy_scorer
+
+    real = getattr(strategy_scorer, "_price_cache_session_count", None)
+    if real is not None:
+        # 保存真身, 供专门覆盖过滤逻辑的测试按 _isolate_regime_recompute 的同款
+        # 方式显式恢复。
+        monkeypatch.setattr(
+            strategy_scorer, "_real_price_cache_session_count", real, raising=False
+        )
+        monkeypatch.setattr(
+            strategy_scorer,
+            "_price_cache_session_count",
+            lambda _ticker, *_args, **_kwargs: 500,
+        )
+    yield

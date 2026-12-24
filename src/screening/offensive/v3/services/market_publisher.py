@@ -16,7 +16,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Callable, Final
 
-from src.screening.offensive.v3.contracts import ArtifactKind, SignedEnvelope
+from src.screening.offensive.v3.contracts import SignedEnvelope
 from src.screening.offensive.v3.contracts.evidence import (
     EvidenceRecord,
     SnapshotEvidence,

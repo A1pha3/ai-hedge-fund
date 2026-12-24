@@ -174,7 +174,6 @@ def capture_v2_inventory(
             "source ledger WAL/SHM changed during read-only capture",
         )
 
-    import hashlib
 
     section_roots = {
         name: content_hash(_section_payload(name, value))

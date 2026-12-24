@@ -149,7 +149,6 @@ from src.screening.offensive.daily_action_snapshot import (
     VerifiedDailyActionSnapshot,
     VerifiedSnapshotResult,
 )
-from src.screening.offensive.v3.contracts import ExecutionMode
 from src.screening.offensive.v3.contracts.capital import CapitalRiskSnapshot
 from src.screening.offensive.v3.contracts.evidence import (
     EvidenceRecord,

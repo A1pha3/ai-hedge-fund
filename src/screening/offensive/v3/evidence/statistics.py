@@ -10,7 +10,6 @@ consumed). Minimum-evidence gates are DISTINCT predicates, never merged.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime
 from math import log, sqrt
 from typing import Final, Sequence

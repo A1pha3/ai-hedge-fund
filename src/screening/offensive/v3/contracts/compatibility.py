@@ -16,7 +16,6 @@ from pydantic import Field, field_validator, model_validator
 
 from src.screening.offensive.v3.contracts.base import (
     CanonicalModel,
-    ExactInteger,
     ExecutionMode,
     MoneyCents,
     QuantityUnits,

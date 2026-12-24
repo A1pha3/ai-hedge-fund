@@ -22,11 +22,7 @@ from dotenv import load_dotenv
 # module load time — previously a single missing langchain dep broke every
 # front door. Annotations resolve via TYPE_CHECKING below.
 if TYPE_CHECKING:
-    from langchain_core.messages import HumanMessage
-    from langgraph.graph import END, StateGraph
 
-    from src.agents.portfolio_manager import portfolio_management_agent
-    from src.agents.risk_manager import risk_management_agent
     from src.graph.state import AgentState
 
 # Round 20.14: 从 main.py 抽取到独立模块的 UI 辅助函数 (纯重构, 行为不变)

@@ -20,14 +20,13 @@ or reconcile. Generating a new client id to "guess" a resend is forbidden.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from src.screening.offensive.v3.broker.ports import (
     BrokerAccountBinding,
     BrokerPort,
-    BrokerRawEnvelope,
     BrokerTimeoutError,
     NewOrderCommand,
 )

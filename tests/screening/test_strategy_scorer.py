@@ -2345,3 +2345,80 @@ def test_strategy_scorer_score_batch_has_no_direct_provider_calls() -> None:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
     assert calls.isdisjoint(forbidden)
+
+
+# ---------------------------------------------------------------------------
+# price_history 不可评判标的过滤 (2026-10-24 短历史 / 2026-11-14 缺文件)
+# ---------------------------------------------------------------------------
+
+
+def _make_filter_candidate(ticker: str) -> CandidateStock:
+    return CandidateStock(
+        ticker=ticker,
+        name=f"票{ticker}",
+        industry_sw="测试",
+        market_cap=100.0,
+        avg_volume_20d=100_000.0,
+    )
+
+
+def _write_price_cache_csv(path, sessions: int) -> None:
+    rows = "".join(f"2026-01-{i % 28 + 1:02d},1,1,1,1,1\n" for i in range(sessions))
+    path.write_text("date,open,close,high,low,volume\n" + rows, encoding="utf-8")
+
+
+def _restore_real_price_cache_counter(monkeypatch) -> None:
+    """解除 conftest 的 ``_isolate_price_cache_history`` stub, 用真实行数计数。"""
+    real = getattr(strategy_scorer_module, "_real_price_cache_session_count", None)
+    assert real is not None, "conftest 未保存真实计数器"
+    monkeypatch.setattr(
+        strategy_scorer_module, "_price_cache_session_count", real
+    )
+
+
+def test_filter_insufficient_history_candidates_drops_missing_and_short(
+    tmp_path, monkeypatch
+) -> None:
+    """缺文件与历史不足的标的必须在声明 eligible 前剔除。
+
+    两者若留在 eligible 里, 前者使 requested != observed (三指纹不等 →
+    ``required_ticker_fingerprint_mismatch``), 后者把 ``usable_rows_min`` 拉到
+    policy 下限之下 —— 任一条都会把整次 --auto 判成 degraded, 连带跳过
+    PDF/推送/再平衡。
+    """
+    _restore_real_price_cache_counter(monkeypatch)
+
+    cache = tmp_path / "price_cache"
+    cache.mkdir()
+    _write_price_cache_csv(cache / "600001.csv", 5)    # 不足 min_usable_rows
+    _write_price_cache_csv(cache / "600002.csv", 120)  # 充足
+    # 600003 无缓存文件
+
+    candidates = [_make_filter_candidate(t) for t in ("600001", "600002", "600003")]
+    kept = strategy_scorer_module._filter_insufficient_history_candidates(
+        candidates, price_cache_dir=cache
+    )
+
+    assert [c.ticker for c in kept] == ["600002"]
+
+
+def test_filter_insufficient_history_candidates_fails_open_when_cache_absent(
+    tmp_path, monkeypatch
+) -> None:
+    """整批都取不到价格 ⇒ 当前上下文没有可用缓存, 不得清空候选。
+
+    单元测试/回测用合成候选且没有真实 price_cache; 此处若硬剔除, 会把整批
+    票清成空集。与 cache_refresh 的既有惯例一致: 过滤失败 fail-open, 真实
+    数据缺口交给 readiness 严格校验暴露。
+    """
+    _restore_real_price_cache_counter(monkeypatch)
+
+    cache = tmp_path / "empty_price_cache"
+    cache.mkdir()
+
+    candidates = [_make_filter_candidate(t) for t in ("600001", "600002")]
+    kept = strategy_scorer_module._filter_insufficient_history_candidates(
+        candidates, price_cache_dir=cache
+    )
+
+    assert [c.ticker for c in kept] == ["600001", "600002"]

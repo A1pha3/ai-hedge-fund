@@ -8,6 +8,7 @@ import math
 import os
 from collections import defaultdict
 from datetime import datetime
+from pathlib import Path
 from time import perf_counter
 from typing import Any
 
@@ -172,6 +173,97 @@ def _technical_stage_ranking_key(candidate: CandidateStock) -> tuple[int, float,
     )
 
 
+def _price_cache_session_count(
+    ticker: str, price_cache_dir: Path | str | None = None
+) -> int | None:
+    """返回 ``price_cache_dir`` 中该标的的会话行数 (不含表头); 缺失或不可读返回 None。
+
+    只数行不解析: 单文件数百 KB, 技术阶段 225 只标的下远快于一次正式加载。
+    ``price_cache_dir`` 可注入以便测试用临时目录隔离真实缓存; None 用生产默认。
+    """
+    base = Path(price_cache_dir) if price_cache_dir is not None else Path("data/price_cache")
+    path = base / f"{str(ticker).split('.')[0].zfill(6)}.csv"
+    try:
+        with path.open("rb") as fh:
+            return max(sum(1 for _ in fh) - 1, 0)
+    except OSError:
+        return None
+
+
+def _filter_insufficient_history_candidates(
+    candidates: list[CandidateStock],
+    *,
+    price_cache_dir: Path | str | None = None,
+) -> list[CandidateStock]:
+    """剔除价格证据不可评判的标的: 历史不足 ``min_usable_rows`` 会话, 或缓存缺文件。
+
+    2026-10-24 事故一 (短历史): 次新股 688825 仅 59 个会话却进入技术阶段 eligible,
+    把整批 ``price_history`` 的 ``usable_rows_min`` 拉到 policy 下限之下, 质量门把
+    整次 ``--auto`` 判为 degraded (display-only), 连带跳过 PDF 简报 / 推送 / 组合
+    再平衡 —— 一只次新票拖累全批, 而它本身因样本过短也不具备评分意义.
+
+    2026-11-14 事故二 (缺文件): 候选池 300 只里有 14 只 (含 000001 平安银行、
+    600941 中国移动) 的 ``price_cache`` 文件从未生成, 其中 6 只落入技术阶段 225.
+    它们被计入 ``requested``/``eligible`` 却无法 ``observed``, 使
+    ``requested_tickers_fingerprint != observed_tickers_fingerprint``, 触发
+    ``required_ticker_fingerprint_mismatch`` —— 同样整批 degraded.
+    证据矩阵允许 ``observed < requested``, 但 ``status=SUCCESS`` 又要求三指纹相等,
+    等价于「eligo 里不得有加载不出来的票」. 故在声明 eligible 前一并剔除, 并用
+    WARNING 把被剔除项及其原因留在日志里, 不用静默缩小来掩盖数据缺口.
+
+    必须在 ``note_eligible_tickers`` 之前剔除: 证据守恒要求
+    ``usable <= observed <= requested <= eligible`` 且 ``requested == eligible``;
+    加载后再收回 eligible 会直接破坏计数自洽.
+
+    口径: ``load_price_frame`` 按 400 自然日窗口过滤, 窗口内行数只会少于文件
+    总行数. 上市超过 400 天的标的窗口内约 270 个会话, 远超阈值; 唯上市不足
+    阈值会话的次新股, 文件总行数才可能低于阈值 —— 用文件总行数预筛在该窗口
+    下不会漏杀.
+    """
+    from src.screening.scoring_feature_quality import FEATURE_POLICY_TABLE
+
+    min_rows = FEATURE_POLICY_TABLE["price_history"].min_usable_rows
+    if min_rows <= 0 or not candidates:
+        return candidates
+
+    kept: list[CandidateStock] = []
+    missing: list[str] = []
+    short: list[tuple[str, int]] = []
+    for candidate in candidates:
+        rows = _price_cache_session_count(candidate.ticker, price_cache_dir)
+        if rows is None:
+            missing.append(candidate.ticker)
+            continue
+        if rows < min_rows:
+            short.append((candidate.ticker, rows))
+            continue
+        kept.append(candidate)
+
+    if len(missing) == len(candidates):
+        # 整批都找不到缓存文件 ⇒ 当前上下文没有可用的 price_cache (单元测试的
+        # 合成候选、回测临时目录等). 与 cache_refresh 的惯例一致 fail-open:
+        # 过滤失败不得把整批票清空, 真实数据缺口交给 readiness 严格校验暴露.
+        logger.debug(
+            "[Scorer] 价格缓存整体不可用 (%d 只全部缺文件), 跳过历史过滤", len(missing)
+        )
+        return candidates
+
+    if short:
+        logger.warning(
+            "[Scorer] 价格历史不足 %d 个会话, 已排除出技术阶段 eligible: %s",
+            min_rows,
+            ", ".join(f"{ticker}({rows})" for ticker, rows in short),
+        )
+    if missing:
+        logger.warning(
+            "[Scorer] 价格缓存缺文件, 已排除出技术阶段 eligible (%d 只): %s "
+            "— 这些票在候选池里但没有 price_cache, 需查刷新链路是否漏抓",
+            len(missing),
+            ", ".join(missing),
+        )
+    return kept
+
+
 def _initialize_score_batch_results(candidates: list[CandidateStock]) -> dict[str, dict[str, StrategySignal]]:
     return {
         candidate.ticker: {
@@ -192,6 +284,8 @@ def _build_provisional_ranking(
 ) -> list[tuple[float, CandidateStock]]:
     provisional_ranking: list[tuple[float, CandidateStock]] = []
     technical_candidates = _rank_candidates_for_technical_stage(candidates)[:TECHNICAL_SCORE_MAX_CANDIDATES]
+    # 剔除价格历史不足的次新股, 须在声明 eligible 之前 (证据守恒, 见函数 docstring).
+    technical_candidates = _filter_insufficient_history_candidates(technical_candidates)
     # price_history 的设计消费集是技术阶段子集 (池的 ~75%), 不是全池:
     # 向质量门显式声明 eligible, 否则 full-eligible-coverage 校验按全池恒失败.
     feature_store.note_eligible_tickers(

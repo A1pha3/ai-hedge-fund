@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from datetime import date, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -34,10 +35,8 @@ def _resolve_end_date(raw_end: str | None, *, today: "date | None" = None) -> st
     回填在盘中跑会用半日数据算出伪标签 — 这是 2026-07-08..16 空窗教训的
     对偶面: 空窗使 court 整日剔除, 半日伪标签则会污染 regime 分层证据。
     """
-    from datetime import date as _date, timedelta as _timedelta
-
-    today = today or _date.today()
-    yesterday = (today - _timedelta(days=1)).strftime("%Y%m%d")
+    today = today or date.today()
+    yesterday = (today - timedelta(days=1)).strftime("%Y%m%d")
     resolved = str(raw_end or "").strip() or yesterday
     if len(resolved) != 8 or not resolved.isdigit():
         raise SystemExit(f"invalid --end: {raw_end!r} (期望 YYYYMMDD)")

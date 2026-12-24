@@ -21,7 +21,6 @@ CLI: ``--expected-returns`` / ``--decision-flow`` 展示
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
 
 from colorama import Fore, Style
 

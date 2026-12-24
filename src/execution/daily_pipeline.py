@@ -260,7 +260,6 @@ from src.targets.short_trade_target import (  # noqa: F401 — re-exported for s
 )
 from src.tools.ashare_board_utils import to_tushare_code
 from src.tools.tushare_api import get_daily_basic_batch
-from src.utils.numeric import is_finite_number as _is_finite_number
 from src.utils.numeric import safe_float as _safe_float
 
 AgentRunner = Callable[[list[str], str, str], dict[str, dict[str, dict]]]

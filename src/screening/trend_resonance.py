@@ -30,6 +30,7 @@ from src.screening.consecutive_recommendation import (
 )
 from colorama import Fore, Style
 from src.utils.numeric import coerce_score_b
+from src.screening.signal_momentum import _simple_slope
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -99,34 +100,6 @@ class TrendResonanceReport:
 # ---------------------------------------------------------------------------
 # Core computation
 # ---------------------------------------------------------------------------
-
-
-def _simple_slope(values: list[float]) -> float:
-    """Compute linear regression slope through *values*.
-
-    Uses the formula:  slope = Σ((x - x̄)(y - ȳ)) / Σ((x - x̄)²)
-
-    Returns 0.0 if fewer than 2 data points.
-    """
-    n = len(values)
-    if n < 2:
-        return 0.0
-
-    x_mean = (n - 1) / 2.0
-    y_mean = sum(values) / n
-
-    numerator = 0.0
-    denominator = 0.0
-    for i, y in enumerate(values):
-        dx = float(i) - x_mean
-        dy = y - y_mean
-        numerator += dx * dy
-        denominator += dx * dx
-
-    if denominator == 0.0:
-        return 0.0
-
-    return numerator / denominator
 
 
 def _classify_direction(slope: float) -> str:

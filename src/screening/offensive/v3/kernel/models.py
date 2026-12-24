@@ -6,7 +6,7 @@ canonical input must produce identical canonical output bytes/hash.
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from enum import StrEnum
 from typing import Annotated, ClassVar, Literal, Self
 

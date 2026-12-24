@@ -6,7 +6,6 @@ Tushare 数据提供商
 
 import asyncio
 import logging
-import os
 from datetime import datetime
 from typing import Any
 

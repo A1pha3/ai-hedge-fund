@@ -59,7 +59,6 @@ from src.screening.offensive.v3.contracts import (
     ArtifactKind,
     ExecutionMode,
     ExitMandate,
-    PositionState,
 )
 from src.screening.offensive.v3.contracts.decision import ShadowDecision
 from src.screening.offensive.v3.contracts.evidence import EvidenceRecord
@@ -85,7 +84,6 @@ from src.screening.offensive.v3.gateway.exits import (
     ExitAttemptOutcome,
     ExitDerivationContext,
     ExitLane,
-    ExitLaneError,
     ExitLotTruth,
 )
 from src.screening.offensive.v3.orchestration.trial_store import (

@@ -140,18 +140,45 @@ class RedisCache:
         self.default_ttl = default_ttl
         self._available = False
         self._client = None
+        self._connect_lock = threading.Lock()
+        self._connection_attempted = False
+        self._redis_kwargs = {
+            "host": host,
+            "port": port,
+            "db": db,
+            "password": password,
+            "decode_responses": False,
+            "socket_connect_timeout": 5,
+            "socket_timeout": 5,
+        }
 
-        if not REDIS_AVAILABLE:
-            logger.warning("Redis not available, install with: pip install redis")
-            return
+    def _ensure_connection(self) -> bool:
+        """Connect once, on first use instead of at module import.
 
-        try:
-            self._client = redis.Redis(host=host, port=port, db=db, password=password, decode_responses=False, socket_connect_timeout=5, socket_timeout=5)  # 使用二进制序列化
-            # 测试连接
-            self._client.ping()
-            self._available = True
-        except Exception as e:
-            logger.warning(f"Redis connection failed: {e}")
+        ``akshare_api`` / ``tushare_api`` build a module-level ``EnhancedCache``.
+        Eagerly pinging Redis from ``__init__`` therefore made every CLI help
+        or front-door import attempt a network connection and print a warning
+        (bad UX and a potentially multi-second stall). The connection state is
+        still one-shot, exactly as before: this only moves the attempt to the
+        first actual cache operation.
+        """
+        if self._connection_attempted:
+            return self._available
+        with self._connect_lock:
+            if self._connection_attempted:
+                return self._available
+            if not REDIS_AVAILABLE:
+                logger.warning("Redis not available, install with: pip install redis")
+            else:
+                try:
+                    self._client = redis.Redis(**self._redis_kwargs)
+                    self._client.ping()
+                    self._available = True
+                except Exception as e:
+                    self._client = None
+                    logger.warning(f"Redis connection failed: {e}")
+            self._connection_attempted = True
+            return self._available
 
     def is_available(self) -> bool:
         """
@@ -160,7 +187,7 @@ class RedisCache:
         Returns:
             是否可用
         """
-        return self._available
+        return self._ensure_connection()
 
     def _make_key(self, key: str) -> str:
         """

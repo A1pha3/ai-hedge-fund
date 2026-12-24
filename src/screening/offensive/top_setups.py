@@ -14,7 +14,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-import pandas as pd
 
 from src.screening.offensive.context_factors import (
     correlation_discount,

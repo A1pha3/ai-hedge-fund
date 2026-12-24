@@ -20,7 +20,6 @@ import pandas as pd
 from src.tools._multi_source import (
     EMPTY_FUND_FLOW_DF,
     EMPTY_PRICE_DF,
-    WAN_TO_YUAN,
     find_col,
     safe_float_col,
     safe_scalar,

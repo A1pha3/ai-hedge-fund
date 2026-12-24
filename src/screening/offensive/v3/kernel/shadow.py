@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from src.screening.offensive.v3.contracts import ArtifactKind, ExecutionMode, Sha256
+from src.screening.offensive.v3.contracts import ArtifactKind
 from src.screening.offensive.v3.contracts.base import content_hash
 from src.screening.offensive.v3.contracts.decision import (
     CounterfactualDecisionKey,

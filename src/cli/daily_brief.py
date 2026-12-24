@@ -500,7 +500,7 @@ def _print_daily_brief(
         if promoted:
             parts.append(f"连续推荐标的 {','.join(promoted)} 因加成上位" + (f" (替换 {','.join(demoted)})" if demoted else ""))
         print(f"📝 {Fore.CYAN}排序说明:{Style.RESET_ALL} " + "; ".join(parts))
-        print(f"  (与 --top 纯 score_b 排序可能不同; 详情见 --explain <ticker>)")
+        print("  (与 --top 纯 score_b 排序可能不同; 详情见 --explain <ticker>)")
 
     print(f"🏭 {Fore.CYAN}行业轮动 Top 1:{Style.RESET_ALL} {Fore.GREEN}{Style.BRIGHT}{industry_name}{Style.RESET_ALL} (今日推荐 {industry_count_str}/Top10)")
     print(f"{Fore.WHITE}{Style.BRIGHT}{bar}{Style.RESET_ALL}\n")

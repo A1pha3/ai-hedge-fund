@@ -172,7 +172,6 @@ class ReportingService:
             RiskSnapshotFreshness,
             StageLossLatchState,
         )
-        from src.screening.offensive.v3.kernel.models import BlockReason
 
         reasons: dict[str, str] = {}
         mode = self._mode_provider()

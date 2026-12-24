@@ -27,7 +27,6 @@ from src.screening.offensive.v3.capital.repository import CapitalRepository
 from src.screening.offensive.v3.contracts.base import ExecutionMode
 from src.screening.offensive.v3.contracts.trial import TrialArm
 from src.screening.offensive.v3.orchestration.arm_capital import (
-    ArmCapitalError,
     arm_capital_checkpoint,
     read_genesis_manifest,
 )

@@ -17,7 +17,6 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import TypeAlias
 
-from pydantic import ConfigDict
 
 from src.screening.offensive.v3.contracts.base import CanonicalModel
 from src.screening.offensive.v3.contracts.decision import ShadowDecision

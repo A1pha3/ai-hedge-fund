@@ -62,7 +62,6 @@ from src.screening.offensive.v3.evidence.regime import (
 )
 from src.screening.offensive.v3.evidence.session_spine import (
     SessionSpine,
-    SessionStatus,
 )
 from src.screening.offensive.v3.execution.lifecycle import DailyBar
 from src.screening.offensive.v3.execution.proxy_core import ProxyCostScenario
@@ -74,7 +73,6 @@ from src.screening.offensive.v3.orchestration.paired_trial import (
     REGIME_EVIDENCE_ID,
 )
 from src.screening.offensive.v3.orchestration.trial_store import (
-    TrialArmDecisionRecord,
     TrialArmDecisionStore,
 )
 

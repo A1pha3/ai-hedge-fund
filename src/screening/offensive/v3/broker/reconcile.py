@@ -17,10 +17,9 @@ there is no generic monetary epsilon.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Literal
 
 from src.screening.offensive.v3.broker.normalizer import (
     ExecutionNormalizer,

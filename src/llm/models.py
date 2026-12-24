@@ -43,14 +43,10 @@ if TYPE_CHECKING:
     # stay loadable when a single provider package is absent or upgraded
     # incompatibly (loop 119 — previously a missing langchain_xai crashed
     # ``from src.main import run_top`` at import time).
-    from langchain_anthropic import ChatAnthropic
-    from langchain_deepseek import ChatDeepSeek
     from langchain_gigachat import GigaChat
-    from langchain_google_genai import ChatGoogleGenerativeAI
     from langchain_groq import ChatGroq
     from langchain_ollama import ChatOllama
-    from langchain_openai import AzureChatOpenAI, ChatOpenAI
-    from langchain_xai import ChatXAI
+    from langchain_openai import ChatOpenAI
 
 # NS-17 / BH-017 family sibling drain: API key 缺失是 LLM 初始化 #1 失败模式 (整个系统
 # 停摆)。此前 7 处 print() 紧跟 raise (冗余双输出), 且 print 在 cron/launchd 上下文

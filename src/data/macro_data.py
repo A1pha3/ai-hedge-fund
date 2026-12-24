@@ -70,6 +70,15 @@ def _safe_float(value: Any, default: float | None = None) -> float | None:
     return fv
 
 
+# tushare 2026-10 起 cn_pmi 的列名改为全小写 (month/pmi010000/pmi020100);
+# Python SDK 在未显式传 fields 时会下发其内置的大写默认列名, 服务端直接拒绝:
+# "指定了返回列，但是列名不匹配，[]"。其余五个宏观接口不传 fields 仍然正常,
+# 故只对 cn_pmi 显式指定小写 fields (2026-10-24 实测确认)。
+_MACRO_API_FIELDS: dict[str, str] = {
+    "cn_pmi": "month,pmi010000,pmi020100",
+}
+
+
 def _fetch_macro_frame(pro: Any, api_name: str) -> pd.DataFrame | None:
     """Fetch one macro indicator frame via the cached tushare call.
 
@@ -78,7 +87,11 @@ def _fetch_macro_frame(pro: Any, api_name: str) -> pd.DataFrame | None:
     failure so one broken endpoint never corrupts the rest of the snapshot.
     """
     try:
-        return _cached_tushare_dataframe_call(pro, api_name, ttl=7 * 86400)
+        extra: dict[str, str] = {}
+        fields = _MACRO_API_FIELDS.get(api_name)
+        if fields:
+            extra["fields"] = fields
+        return _cached_tushare_dataframe_call(pro, api_name, ttl=7 * 86400, **extra)
     except Exception as exc:
         logger.debug("macro_data: %s 获取失败: %s", api_name, exc)
         return None
@@ -104,10 +117,11 @@ def _extract_latest_from_df(df: pd.DataFrame | None, value_col: str, date_col: s
 def _extract_latest_pmi(df: pd.DataFrame | None) -> tuple[float | None, float | None]:
     """从 PMI DataFrame 中分别提取制造业和非制造业 PMI。
 
-    tushare cn_pmi 返回 tushare PMI 编码列名:
-    - PMI010000 = 制造业 PMI
-    - PMI020100 = 非制造业 PMI (商务活动指数)
+    tushare cn_pmi 的 PMI 编码列名 (2026-10 起为全小写):
+    - pmi010000 = 制造业 PMI
+    - pmi020100 = 非制造业 PMI (商务活动指数)
     旧代码假设列名含 "make"/"service", 与实际编码列名不匹配 → 永远返回 None。
+    提取用大小写不敏感匹配, 以兼容 tushare 后续可能的编码大小写变化。
     """
     if df is None or df.empty:
         return None, None

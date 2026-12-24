@@ -25,7 +25,6 @@ from src.screening.strategy_scorer_utils import (
     _signal_to_direction,
     aggregate_sub_factors,
 )
-from src.tools.ashare_board_utils import get_ashare_symbol
 from src.utils.numeric import clip as _clip
 
 # ---------------------------------------------------------------------------

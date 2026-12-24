@@ -142,7 +142,6 @@ class LedgerRepository:
         *,
         execution_costs: Any | None = None,
     ) -> None:
-        from src.screening.offensive.execution_adjuster import ExecutionCosts
 
         if execution_costs is None:
             # fail-closed (R75): 隐式全零成本曾造成实盘 P&L 系统性优于证据

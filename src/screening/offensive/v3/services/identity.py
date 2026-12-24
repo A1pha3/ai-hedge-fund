@@ -6,7 +6,6 @@ CLI principal 不持有签名材料或 writable DSN; require_private_access 证�
 
 from __future__ import annotations
 
-import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path

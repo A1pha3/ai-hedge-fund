@@ -7,9 +7,7 @@
 
 from __future__ import annotations
 
-from typing import Any
 
-import numpy as np
 
 
 def correlation_discount(hit_setup_names: list[str], correlation_matrix: dict[tuple[str, str], float] | None = None) -> float:
