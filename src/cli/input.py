@@ -14,6 +14,7 @@ from src.llm.models import (
     ModelProvider,
     OLLAMA_LLM_ORDER,
 )
+from src.cli.help_catalog import render_command_catalog
 from src.utils.analysts import ANALYST_ORDER
 from src.utils.logging import get_logger
 from src.utils.ollama import ensure_ollama_and_model
@@ -304,7 +305,11 @@ def parse_cli_inputs(
     include_graph_flag: bool = False,
     include_reasoning_flag: bool = False,
 ) -> CLIInputs:
-    parser = argparse.ArgumentParser(description=description)
+    parser = argparse.ArgumentParser(
+        description=description,
+        epilog=render_command_catalog(),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
 
     # Common/interactive flags
     add_common_args(parser, require_tickers=require_tickers, include_analyst_flags=True, include_ollama=True)

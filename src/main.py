@@ -4523,7 +4523,7 @@ if __name__ == "__main__":
     is_auto = "--auto" in sys.argv
 
     inputs = parse_cli_inputs(
-        description="Run the hedge fund trading system",
+        description="A 股研究选股工作台 — 每日筛选 · 决策卡 · 解释 · 数据体检",
         require_tickers=not is_auto,
         default_months_back=None,
         include_graph_flag=True,
